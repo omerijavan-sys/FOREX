@@ -1,24 +1,42 @@
-// backtest.mts - GET /api/backtest: runs the live bot's exact rules (V1) over the last 30 days of real
-// Binance prices, with a fresh $1000 paper balance. GET /api/backtest?compare=1 runs V1 and the
-// Strategy V2 candidate side by side on the same prices. PAPER TRADING ONLY.
+// backtest.mts - backtests on real past Binance prices, with a fresh $1000 paper balance.
+// PAPER TRADING ONLY. Read only: it never touches the live bot's wallet or its on/off switch.
 //
-// Read only: it never touches the live bot's wallet or its on/off switch.
+//   GET /api/backtest                      V1 (the live strategy), last 30 days (?days= 1 to 60)
+//   GET /api/backtest?compare=1&days=N     V1 vs the Strategy V2 candidate on the same prices,
+//                                          N = 30, 180 or 365
+//
+// Comparisons are saved for 15 minutes, so repeated clicks don't re-download ~150 pages of candles.
 
 import type { Config } from "@netlify/functions"
+import { getStore } from "@netlify/blobs"
 import { compareV1V2, runBacktest } from "../../src/backtest.mts"
 
+const COMPARE_DAYS = [30, 180, 365]
+const CACHE_MS = 15 * 60_000
+
 export default async (req: Request) => {
-  // 30 days by default; ?days= allows 1 to 60 (more would be too slow for one request)
   const params = new URL(req.url).searchParams
-  const asked = Number(params.get("days") ?? 30)
-  const days = Number.isFinite(asked) ? Math.min(60, Math.max(1, Math.round(asked))) : 30
+  const asked = Math.round(Number(params.get("days") ?? 30))
   try {
-    const result = params.get("compare") ? await compareV1V2(days) : await runBacktest(days)
-    return Response.json(result, { headers: { "cache-control": "no-store" } })
+    if (params.get("compare")) {
+      if (!COMPARE_DAYS.includes(asked)) return Response.json({ error: "days must be 30, 180 or 365" }, { status: 400 })
+      const store = getStore({ name: "backtests", consistency: "strong" })
+      const key = `compare-${asked}`
+      const saved = (await store.get(key, { type: "json" }).catch(() => null)) as { at: number; result: unknown } | null
+      if (saved && Date.now() - saved.at < CACHE_MS) return reply({ ...(saved.result as object), computed_at: saved.at, cached: true })
+      const result = await compareV1V2(asked)
+      const at = Date.now()
+      await store.setJSON(key, { at, result }).catch(() => {})
+      return reply({ ...result, computed_at: at, cached: false })
+    }
+    const days = Number.isFinite(asked) ? Math.min(60, Math.max(1, asked)) : 30
+    return reply(await runBacktest(days))
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     return Response.json({ error: `Couldn't run the backtest: ${message}` }, { status: 502 })
   }
 }
+
+const reply = (body: unknown) => Response.json(body, { headers: { "cache-control": "no-store" } })
 
 export const config: Config = { path: "/api/backtest" }

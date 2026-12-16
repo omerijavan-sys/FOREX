@@ -11,6 +11,16 @@ import { checkV2, COOLDOWN_MS, POSITION_FRACTION } from "./strategy.mts"
 
 export const STRATEGY_ID_V2 = "v2-ema9-21-rsi45-65-ema200-1h"
 
+// The V2 signal only changes when a new 1-hour candle finishes, but a round runs every 5 minutes.
+// So the signal is worked out once per candle list and remembered (this matters for long backtests,
+// which run ~105,000 rounds a year; the answer is exactly the same either way).
+const checkCache = new WeakMap<Candle[], ReturnType<typeof checkV2>>()
+function cachedCheck(candles: Candle[]) {
+  let check = checkCache.get(candles)
+  if (!check) { check = checkV2(candles.map((c) => c.close)); checkCache.set(candles, check) }
+  return check
+}
+
 // V2's wallet is V1's, plus when the cooldown ends (ms since 1970, or null)
 export type V2State = BotState & { cooldown_until: number | null }
 
@@ -44,7 +54,7 @@ export function runTickV2(state: V2State, running: boolean, candles: Candle[], p
   if (!running) return exitReason ? `PAUSED, sold at ${exitReason}` : "PAUSED"
   if (!state.started_at) state.started_at = stamp(now)
 
-  const check = checkV2(candles.map((c) => c.close))
+  const check = cachedCheck(candles)
   const newest = candles[candles.length - 1].time
   let note: string = check.signal === "BUY" && state.position ? "HOLD" : check.signal === "SELL" && !state.position ? "HOLD" : check.signal
 

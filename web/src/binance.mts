@@ -46,15 +46,22 @@ export async function getClosedCandles(interval: "5m" | "15m", count: number, no
 }
 
 // Every finished candle of this size from startMs (its open time) until nowMs, oldest first.
-// Binance gives at most 1000 candles per request, so the pages are fetched side by side.
+// Binance gives at most 1000 candles per request, so the period is split into 1000-candle pages.
 export async function getCandlesRange(interval: "5m" | "15m" | "1h", startMs: number, nowMs: number): Promise<Candle[]> {
   const step = INTERVAL_MS[interval]
   const first = Math.ceil(startMs / step) * step
   const pageStarts: number[] = []
   for (let t = first; t < nowMs; t += 1000 * step) pageStarts.push(t)
-  const pages = await Promise.all(
-    pageStarts.map((t) => getJSON("/api/v3/klines", { symbol: SYMBOL, interval, startTime: t, limit: 1000 })),
-  )
+  // At most 8 requests at a time, so a long backtest (~150 pages for a year) stays within Binance's limits
+  const pages: any[] = new Array(pageStarts.length)
+  let next = 0
+  const worker = async () => {
+    while (next < pageStarts.length) {
+      const k = next++
+      pages[k] = await getJSON("/api/v3/klines", { symbol: SYMBOL, interval, startTime: pageStarts[k], limit: 1000 })
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(8, pageStarts.length) }, worker))
   const out: Candle[] = []
   for (const raw of pages) {
     if (!Array.isArray(raw)) throw new Error("Unexpected candle data from Binance")

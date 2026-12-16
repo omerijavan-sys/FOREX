@@ -13,12 +13,14 @@ const STEP_MS = 5 * 60_000
 export function replayV2(c1h: Candle[], c5: Candle[], fromMs: number) {
   const state: V2State = { ...newState(), strategy: STRATEGY_ID_V2, cooldown_until: null }
   let j = 0, steps = 0, lastStepMs = fromMs, lastPrice = 0
+  let window: Candle[] = [], windowEnd = -1 // Reuse the same 600-candle list until a new hour finishes
   for (const bar of c5) {
     const t = bar.time + STEP_MS
     if (t < fromMs) continue
     while (j < c1h.length && c1h[j].time + INTERVAL_MS <= t) j++
     if (j < WINDOW) continue
-    runTickV2(state, true, c1h.slice(j - WINDOW, j), bar.close, new Date(t))
+    if (j !== windowEnd) { window = c1h.slice(j - WINDOW, j); windowEnd = j }
+    runTickV2(state, true, window, bar.close, new Date(t))
     steps++; lastStepMs = t; lastPrice = bar.close
   }
   const ret = (equity(state, lastPrice || null) / state.starting_balance - 1) * 100

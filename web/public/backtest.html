@@ -53,6 +53,10 @@
   a { color: var(--blue); }
   footer { color: var(--muted); font-size: 13px; margin-top: 8px; }
   [hidden] { display: none !important; }
+  .cmpHead { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .cmpHead h2 { margin: 0; }
+  .cmpBody { margin-top: 12px; }
+  button.small { font-size: 15px; padding: 10px 18px; }
 </style>
 </head>
 <body>
@@ -75,25 +79,27 @@
     <div><button id="run">▶ Run backtest</button></div>
   </section>
 
-  <section class="card run">
-    <div>
-      <div style="font-weight:700;font-size:18px">Compare V1 (live) vs Strategy V2 (candidate, not live)</div>
-      <div class="muted">
-        V2: 1-hour candles · buys only when the price is above EMA 200 · EMA 9/21 cross up with RSI 45–65 ·
-        no buys for 4 hours after a losing trade · 25% of the balance per trade · same −1.5% stop and +3% target.
-        Same last 30 days, same prices, same $1,000 start.
-      </div>
+  <section class="card">
+    <div style="font-weight:700;font-size:18px">Compare V1 (live) vs Strategy V2 (candidate, not live)</div>
+    <div class="muted">
+      V1: 15-minute candles · EMA 9/21 cross up with RSI 40–65 · 100% of the balance per trade.
+      V2: 1-hour candles · buys only when the price is above EMA 200 · EMA 9/21 cross up with RSI 45–65 ·
+      no buys for 4 hours after a losing trade · 25% of the balance per trade.
+      Both: −1.5% stop, +3% target, EMA cross-down exit, 0.1% fees, $1,000 start, the same prices checked every 5 minutes.
     </div>
-    <div><button id="compare">⇄ Compare V1 vs V2</button></div>
   </section>
 
-  <section class="card" id="cmp" hidden>
-    <h2>V1 vs V2 · last 30 days</h2>
-    <div class="scroll"><table>
-      <thead><tr><th></th><th class="num">V1 (live)</th><th class="num">V2 (candidate)</th></tr></thead>
-      <tbody id="cmpRows"></tbody>
-    </table></div>
-    <p id="cmpNote" style="margin-bottom:0"></p>
+  <section class="card cmp" data-days="30">
+    <div class="cmpHead"><h2>V1 vs V2 · last 30 days</h2><button class="small">⇄ Compare V1 vs V2</button></div>
+    <div class="cmpBody" hidden></div>
+  </section>
+  <section class="card cmp" data-days="180">
+    <div class="cmpHead"><h2>V1 vs V2 · last 180 days</h2><button class="small">⇄ Run 180d</button></div>
+    <div class="cmpBody" hidden></div>
+  </section>
+  <section class="card cmp" data-days="365">
+    <div class="cmpHead"><h2>V1 vs V2 · last 365 days</h2><button class="small">⇄ Run 365d</button></div>
+    <div class="cmpBody" hidden></div>
   </section>
 
   <div id="error" class="error" hidden></div>
@@ -184,44 +190,63 @@ const row = (label, a, b, classes = ["", ""]) => {
 }
 const tone = (n) => (n < -0.05 ? "neg" : n > 0.05 ? "pos" : "")
 
-function renderCompare({ v1, v2 }) {
+function renderCompare(box, { v1, v2, computed_at, cached }) {
   const trade = (t) => (t ? signedUsd(t.pnl_usd) : "–")
-  $("cmpRows").replaceChildren(
+  const winRate = (r) => (r.total_trades ? r.win_rate_pct.toFixed(0) + "%" : "–")
+  const table = document.createElement("table")
+  table.innerHTML = '<thead><tr><th></th><th class="num">V1 (live)</th><th class="num">V2 (candidate)</th></tr></thead>'
+  const body = document.createElement("tbody")
+  body.append(
     row("Final balance", usd(v1.final_balance), usd(v2.final_balance), [tone(v1.return_pct), tone(v2.return_pct)]),
     row("Return", pct(v1.return_pct), pct(v2.return_pct), [tone(v1.return_pct), tone(v2.return_pct)]),
     row("Trades", String(v1.total_trades), String(v2.total_trades)),
-    row("Win rate", v1.total_trades ? v1.win_rate_pct.toFixed(0) + "%" : "–", v2.total_trades ? v2.win_rate_pct.toFixed(0) + "%" : "–"),
+    row("Win rate", winRate(v1), winRate(v2)),
     row("Fees", usd(v1.fees_usd), usd(v2.fees_usd)),
     row("Best trade", trade(v1.best_trade), trade(v2.best_trade)),
     row("Worst trade", trade(v1.worst_trade), trade(v2.worst_trade)),
     row("Worst drop", v1.max_drawdown_pct.toFixed(1) + "%", v2.max_drawdown_pct.toFixed(1) + "%"),
+    row("BTC buy-and-hold", pct(v1.btc_change_pct), pct(v2.btc_change_pct), [tone(v1.btc_change_pct), tone(v2.btc_change_pct)]),
   )
+  table.appendChild(body)
+  const wrap = document.createElement("div"); wrap.className = "scroll"; wrap.appendChild(table)
+
   // A factual note, not a recommendation
-  let note = `BTC itself: ${pct(v1.btc_change_pct)} over these ${v1.days} days. `
+  const both = [v1, v2]
+  let note = `${v1.from} to ${v1.to} UTC. `
+  if (both.every((r) => r.return_pct < -0.05)) note += "Both lost money; holding cash (0%) beat both. "
+  else if (both.every((r) => r.return_pct > 0.05)) note += "Both made money. "
+  const beatHold = both.filter((r) => r.return_pct > r.btc_change_pct).map((r, i) => (r === v1 ? "V1" : "V2"))
+  note += beatHold.length ? `${beatHold.join(" and ")} did better than holding BTC (${pct(v1.btc_change_pct)}). ` : `Holding BTC (${pct(v1.btc_change_pct)}) did better than both. `
   if (v2.total_trades === 0)
-    note += "V2 made no trades: the price stayed below EMA 200 whenever a buy signal appeared, so it sat in cash. " +
-      "That protected the money, but it says nothing about whether V2's buys would make money."
-  else if (v2.total_trades < 20)
-    note += `V2 made only ${v2.total_trades} trades, too few to judge it. Remember V2 puts 25% of the balance into each trade, so its gains and losses are about a quarter of V1's for the same moves.`
-  else note += "Remember V2 puts 25% of the balance into each trade, so its gains and losses are about a quarter of V1's for the same moves."
-  $("cmpNote").textContent = note
-  $("cmp").hidden = false
+    note += "V2 made no trades: its buy rules (including staying out below EMA 200) never all lined up, so it sat in cash. That says nothing about whether its buys would make money. "
+  else if (v2.total_trades < 20) note += `V2 made only ${v2.total_trades} trades, too few to judge it. `
+  note += "V2 puts 25% of the balance into each trade, so its gains, losses and fees are about a quarter of what the same trades would give at 100%."
+  const p = document.createElement("p"); p.className = "muted"; p.style.marginBottom = "0"; p.textContent = note
+  const when = document.createElement("footer")
+  when.textContent = `Computed ${new Date(computed_at).toLocaleTimeString()}${cached ? " (saved result; recomputed at most every 15 minutes)" : ""}.`
+  box.replaceChildren(wrap, p, when)
+  box.hidden = false
 }
 
-$("compare").onclick = async () => {
-  const btn = $("compare")
-  btn.disabled = true; btn.textContent = "Comparing…"
-  $("error").hidden = true
-  try {
-    const res = await fetch("/api/backtest?days=30&compare=1", { cache: "no-store" })
-    const d = await res.json()
-    if (!res.ok) throw new Error(d.error || res.status)
-    renderCompare(d)
-  } catch (e) {
-    $("error").textContent = "Couldn't run the comparison: " + (e.message || e) + ". Try again in a minute."
-    $("error").hidden = false
-  } finally {
-    btn.disabled = false; btn.textContent = "⇄ Compare again"
+for (const section of document.querySelectorAll(".cmp")) {
+  const btn = section.querySelector("button"), box = section.querySelector(".cmpBody"), days = section.dataset.days
+  const label = btn.textContent
+  btn.onclick = async () => {
+    btn.disabled = true
+    btn.textContent = days === "30" ? "Comparing…" : `Running… (downloading ~${days === "365" ? "150,000" : "74,000"} candles)`
+    try {
+      const res = await fetch(`/api/backtest?days=${days}&compare=1`, { cache: "no-store" })
+      const d = await res.json().catch(() => ({ error: `the server answered ${res.status}` }))
+      if (!res.ok) throw new Error(d.error || res.status)
+      renderCompare(box, d)
+    } catch (e) {
+      const err = document.createElement("div"); err.className = "error"
+      const msg = String(e.message || e)
+      err.textContent = (msg.startsWith("Couldn't") ? msg : "Couldn't run the comparison: " + msg) + ". Try again in a minute."
+      box.replaceChildren(err); box.hidden = false
+    } finally {
+      btn.disabled = false; btn.textContent = label
+    }
   }
 }
 
