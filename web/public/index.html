@@ -66,9 +66,20 @@
   .ind .value { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
   @media (max-width: 480px) { .ind .value { font-size: 16px; } }
   .meter { position: relative; height: 8px; border-radius: 4px; background: var(--grey-bg); margin: 4px 0 2px; }
-  .meter .band { position: absolute; left: 40%; width: 25%; top: 0; bottom: 0; background: var(--green-bg); border-left: 2px solid var(--green); border-right: 2px solid var(--green); }
+  .meter .band { position: absolute; left: 0; width: 35%; top: 0; bottom: 0; background: var(--amber-bg); border-right: 2px solid var(--amber); border-radius: 4px 0 0 4px; }
+  .meter .line40 { position: absolute; left: 40%; top: -3px; bottom: -3px; width: 2px; background: var(--green); }
+  .meterLabels { position: relative; height: 18px; }
+  .meterLabels span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 12px; }
+  @media (max-width: 560px) { .steps { grid-template-columns: 1fr; } }
+  .step { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; color: var(--muted); font-size: 14px; }
+  .step b { display: block; color: inherit; font-size: 13px; }
+  .step.done { background: var(--grey-bg); }
+  .step.now { border: 2px solid var(--blue); color: var(--ink); font-weight: 600; }
+  .tradebox { margin-top: 12px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); }
+  .tradebox .ind { margin: 6px 0 0; }
   .meter .mark { position: absolute; top: -4px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: var(--ink); }
-  .meterLabels { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+  .meterLabels { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
   .closeness { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: var(--grey-bg); font-weight: 600; }
   .YES { background: var(--green-bg); color: var(--green); } .NO { background: var(--grey-bg); color: var(--muted); }
 </style>
@@ -78,7 +89,7 @@
   <header>
     <h1>Prime Trader</h1>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-      <a class="btnlink" href="/backtest.html">Backtest last 30 days →</a>
+      <a class="btnlink" href="/backtest.html">Backtests →</a>
       <span class="badge">PAPER MODE · fake money, real prices, no real orders</span>
     </div>
   </header>
@@ -102,19 +113,32 @@
   <div style="height:16px"></div>
 
   <section class="card">
-    <h2>Signal check · 15-minute candles</h2>
+    <h2>Signal check · V4-C RSI pullback · 1-hour candles</h2>
     <div class="ind">
-      <div><div class="label">EMA 9</div><div class="value" id="ema9">–</div></div>
-      <div><div class="label">EMA 21</div><div class="value" id="ema21">–</div></div>
-      <div><div class="label">RSI 14</div><div class="value" id="rsi">–</div></div>
+      <div><div class="label">EMA 200 (trend line)</div><div class="value" id="ema200">–</div></div>
+      <div><div class="label">Last hourly close</div><div class="value" id="lastClose">–</div><div class="note muted" id="trendNote"></div></div>
+      <div><div class="label">RSI 14 (now)</div><div class="value" id="rsi">–</div></div>
     </div>
-    <div class="meter" aria-hidden="true"><span class="band"></span><span class="mark" id="rsiMark"></span></div>
-    <div class="meterLabels" aria-hidden="true"><span>0</span><span>40 ← buy zone → 65</span><span>100</span></div>
+    <div class="meter" aria-hidden="true"><span class="band"></span><span class="line40"></span><span class="mark" id="rsiMark"></span></div>
+    <div class="meterLabels" aria-hidden="true"><span style="left:2%">0</span><span style="left:17%">dip zone &lt; 35</span><span style="left:40%">40</span><span style="left:97%">100</span></div>
+    <div class="steps" id="steps">
+      <div class="step" id="step1"><b>Step 1</b>Waiting for RSI to drop below 35</div>
+      <div class="step" id="step2"><b>Step 2</b>Waiting for RSI to cross back above 40</div>
+      <div class="step" id="step3"><b>Step 3</b>In trade</div>
+    </div>
     <div class="scroll"><table>
       <thead><tr><th>Needed for a buy</th><th>Now</th><th>Details</th></tr></thead>
       <tbody id="checks"></tbody>
     </table></div>
     <div class="closeness" id="closeness"></div>
+    <div class="tradebox" id="tradebox" hidden>
+      <b>Open trade · exits</b>
+      <div class="ind">
+        <div><div class="label" id="stopLabel">Stop</div><div class="value" id="stopPrice">–</div><div class="note muted" id="stopNote"></div></div>
+        <div><div class="label">Highest since buy</div><div class="value" id="highSince">–</div></div>
+        <div><div class="label">Trailing starts at (+3.5%)</div><div class="value" id="trailStart">–</div><div class="note muted" id="trailNote"></div></div>
+      </div>
+    </div>
   </section>
 
   <section class="card">
@@ -140,11 +164,14 @@
     <h2>How it works</h2>
     <p class="muted" style="margin:0">
       The bot runs on Netlify's servers every 5 minutes, all day, every day, whether or not this page is open.
-      Strategy: <b>EMA 9/21 crossover + RSI 14</b> on 15-minute candles. Buy when EMA 9 crosses above EMA 21 and RSI is between 40 and 65.
-      Sell when EMA 9 crosses below EMA 21, or at a −1.5% stop loss, or at a +3% take profit. Each round trades at the close of the
-      5-minute candle that just finished, so the backtest can replay exactly the same prices. Each trade uses the whole balance
-      (a 1.5% stop then loses about 1.7% with fees). 0.1% fees on every buy and sell.
-      The backtest made about 2 trades a day. While <b>paused</b>, it makes no new trades, but still sells an open trade at its stop or target.
+      Strategy <b>V4-C, RSI pullback</b>, on 1-hour candles (live since 2026-12-16, Trial 3).
+      It only buys while the last hourly close is <b>above EMA 200</b> (the long-term trend is up). Below it, it stays in cash.
+      Buy signal: RSI 14 drops <b>below 35</b> (a sharp dip), then <b>crosses back above 40</b> on an hourly close (the bounce).
+      Sell: a <b>−2% stop loss</b>; once the price has been <b>+3.5%</b> above the buy, a <b>trailing stop</b> follows <b>1% below the highest price</b>
+      (never below the buy price). No fixed target and no EMA exit. After a losing trade it waits <b>4 hours</b> before buying again.
+      Each trade uses <b>75% of the balance</b>; 0.1% fees on every buy and sell. Each round trades at the close of the 5-minute
+      candle that just finished, so the backtest replays exactly the same prices. The backtests made about 15–25 trades a year,
+      so expect long quiet stretches. While <b>paused</b>, it makes no new trades, but still sells an open trade at its stop.
     </p>
   </section>
   <footer id="updated"></footer>
@@ -188,7 +215,7 @@ function render(d) {
   $("stateText").textContent = running ? "Running" : (started ? "Paused" : "Not started yet")
   $("stateSub").textContent = running
     ? "Runs every 5 minutes on Netlify, 24/7, even when this page is closed."
-    : (started ? "Paused: no new trades. An open trade's stop loss and take profit are still watched." : "Press the button to start the bot and the 30-day paper trial.")
+    : (started ? "Paused: no new trades. An open trade's stop loss and trailing stop are still watched." : "Press the button to start the bot and the 90-day paper trial.")
   $("lastCheck").textContent = sinceTick == null ? "The bot hasn't run yet; it runs every 5 minutes."
     : `Last check ${sinceTick <= 0 ? "just now" : sinceTick + " min ago"}: ${d.health.last_tick_note || ""}`
   $("health").replaceChildren()
@@ -214,56 +241,79 @@ function render(d) {
   // KPIs
   const m = d.market, w = d.wallet
   $("price").textContent = m ? usd(m.price) : "–"
-  $("priceNote").textContent = m ? `Last 15-min close ${usd(m.last_close, 0)} at ${m.last_close_at.slice(11, 16)} UTC · signal ${m.signal}` : (d.market_error || "")
+  $("priceNote").textContent = m ? `Last 1-hour close ${usd(m.last_close, 0)} at ${m.last_close_at.slice(11, 16)} UTC` : (d.market_error || "")
   $("equity").textContent = usd(w.equity)
   const pnl = w.equity - w.starting_balance
   $("equityNote").textContent = `${signed(pnl)} vs ${usd(w.starting_balance, 0)} start · ${w.closed_trades} trades, ${w.wins} won`
   $("equityNote").className = "note " + (pnl > 0.005 ? "pos" : pnl < -0.005 ? "neg" : "")
+  const t = m && m.trade
   if (w.position) {
     $("position").textContent = `${Number(w.position.quantity).toFixed(5)} BTC`
-    $("positionNote").textContent = `Bought ${usd(w.position.entry_price, 0)} at ${w.position.opened_at.slice(5, 16)} UTC · stop ${usd(w.position.stop_loss, 0)} · target ${usd(w.position.take_profit, 0)}`
+    $("positionNote").textContent = `Bought ${usd(w.position.entry_price, 0)} at ${w.position.opened_at.slice(5, 16)} UTC · ` +
+      (t && t.trailing ? `trailing stop ${usd(w.position.stop_loss, 0)}` : `stop ${usd(w.position.stop_loss, 0)}`)
   } else {
     $("position").textContent = "Cash"
     $("positionNote").textContent = `${usd(w.cash)} in cash, no open trade`
   }
   const away = (level) => `${level >= m.price ? "+" : "−"}${Math.abs((level / m.price - 1) * 100).toFixed(2)}% away`
+  const nextIn = m ? Math.max(0, Math.round((Date.parse(m.next_close_at.replace(" ", "T") + "Z") - Date.now()) / 60000)) : 0
+  const nextText = m ? `Next hourly close ${m.next_close_at.slice(11, 16)} UTC, in ${nextIn} min.` : ""
   if (m && w.position) {
-    $("trigger").textContent = "Sell"
-    $("triggerNote").textContent = `at ${usd(w.position.take_profit, 0)} target (${away(w.position.take_profit)}), ${usd(w.position.stop_loss, 0)} stop (${away(w.position.stop_loss)})` +
-      (m.ema9_above ? `, or a 15-min close below ~${usd(m.cross_price, 0)} (EMA cross down)` : "")
-  } else if (m && !m.ema9_above) {
-    $("trigger").textContent = `Buy: ${Math.abs(m.gap_pct).toFixed(2)}% gap`
-    $("triggerNote").textContent = `EMA 9 must climb above EMA 21 (now ${Math.abs(m.gap_pct).toFixed(2)}% below), with RSI 40–65 (now ${m.rsi.toFixed(0)})`
+    $("trigger").textContent = t.trailing ? "Sell: trailing" : "Sell: stop"
+    $("triggerNote").textContent = t.trailing
+      ? `Trailing stop ${usd(t.stop_price, 0)} (${away(t.stop_price)}), 1% under the high of ${usd(t.high_since_entry, 0)}`
+      : `Stop ${usd(t.stop_price, 0)} (${away(t.stop_price)}). Trailing starts at ${usd(t.trail_starts_at, 0)} (${away(t.trail_starts_at)})`
+  } else if (m && !m.above_ema200) {
+    $("trigger").textContent = "Cash: trend down"
+    $("triggerNote").textContent = `No buys while the price is under EMA 200 (${usd(m.ema200, 0)}, ${away(m.ema200)})`
+  } else if (m && m.rsi_state === "waiting_for_cross") {
+    $("trigger").textContent = "Buy: RSI > 40"
+    $("triggerNote").textContent = `RSI dipped to ${m.rsi_lowest_in_dip.toFixed(1)}; now ${m.rsi.toFixed(1)}. An hourly close with RSI above 40 buys`
   } else if (m) {
-    $("trigger").textContent = "Wait"
-    $("triggerNote").textContent = `EMA 9 is already above EMA 21. A buy needs it to dip below first (a close under ~${usd(m.cross_price, 0)}), then cross back up`
+    $("trigger").textContent = "Wait: RSI < 35"
+    $("triggerNote").textContent = `RSI is ${m.rsi.toFixed(1)}. A buy needs a dip below 35 first, then a bounce above 40`
   }
 
-  // Signal check
+  // Signal check (V4-C)
   if (m) {
-    $("ema9").textContent = usd(m.ema9)
-    $("ema21").textContent = usd(m.ema21)
+    $("ema200").textContent = usd(m.ema200, 0)
+    $("lastClose").textContent = usd(m.last_close, 0)
+    $("trendNote").textContent = `${Math.abs(m.ema200_gap_pct).toFixed(2)}% ${m.above_ema200 ? "above" : "below"} EMA 200`
+    $("trendNote").className = "note " + (m.above_ema200 ? "pos" : "neg")
     $("rsi").textContent = m.rsi.toFixed(1)
     $("rsiMark").style.left = Math.max(0, Math.min(100, m.rsi)) + "%"
-    const nextIn = Math.max(0, Math.round((Date.parse(m.next_close_at.replace(" ", "T") + "Z") - Date.now()) / 60000))
-    const gap = `EMA 9 is ${Math.abs(m.gap_pct).toFixed(3)}% ${m.ema9_above ? "above" : "below"} EMA 21`
+    const stage = { waiting_for_dip: 1, waiting_for_cross: 2, in_trade: 3 }[m.rsi_state]
+    for (const k of [1, 2, 3]) $("step" + k).className = "step" + (k < stage ? " done" : k === stage ? " now" : "")
+    const dipped = m.rsi_lowest_in_dip != null && m.rsi_lowest_in_dip < 35
     const rows = [
-      pillRow("EMA 9 crosses above EMA 21", m.signal === "BUY" ? "YES" : "NO",
-        m.ema9_above ? `${gap}. It has to dip below first, then cross back up.`
-          : `${gap}. The gap usually closes over several candles as the price rises. To cross on the very next candle, BTC would have to close above ${usd(m.cross_price, 0)} (${away(m.cross_price)}).`),
-      pillRow("RSI 14 between 40 and 65", m.rsi_ok ? "YES" : "NO",
-        `RSI is ${m.rsi.toFixed(1)}. It has to be inside 40–65 on the candle where the cross happens.`),
+      pillRow("Last hourly close above EMA 200", m.above_ema200 ? "YES" : "NO",
+        `${usd(m.last_close, 0)} vs EMA 200 ${usd(m.ema200, 0)} (${m.ema200_gap_pct >= 0 ? "+" : "−"}${Math.abs(m.ema200_gap_pct).toFixed(2)}%). Below it, the bot stays in cash no matter what RSI does.`),
+      pillRow("RSI dipped below 35", w.position ? "–" : dipped ? "YES" : "NO",
+        w.position ? "Not watched while a trade is open." : dipped ? `Lowest RSI in this dip: ${m.rsi_lowest_in_dip.toFixed(1)}.` : `RSI is ${m.rsi.toFixed(1)}. It has to fall below 35 first (a sharp drop).`),
+      pillRow("RSI crosses back above 40", w.position ? "–" : m.buy_signal_on_last_candle ? "YES" : "NO",
+        w.position ? "Not watched while a trade is open." : dipped ? `RSI is ${m.rsi.toFixed(1)}. An hourly close with RSI above 40 is the buy.` : "Only counts after a dip below 35."),
     ]
+    if (m.cooling_down) rows.push(pillRow("Cooldown after a loss", "NO", `No buys until ${m.cooldown_until} UTC.`))
     $("checks").replaceChildren(...rows)
     let text
-    if (w.position) text = `Holding a trade. It sells at the +3% target, the −1.5% stop, or an EMA cross down.`
-    else if (m.signal === "BUY") text = `BUY signal on the last candle.`
-    else if (!m.ema9_above)
-      text = `How close: EMA 9 is ${Math.abs(m.gap_pct).toFixed(2)}% below EMA 21` +
-        (Math.abs(m.gap_pct) < 0.1 ? " (very close)" : Math.abs(m.gap_pct) < 0.4 ? " (fairly close)" : " (not close)") +
-        `, and RSI is ${m.rsi.toFixed(0)} (${m.rsi_ok ? "inside" : "outside"} 40–65). The bot checks again when the next 15-min candle closes at ${m.next_close_at.slice(11, 16)} UTC, in ${nextIn} min.`
-    else text = `No buy possible on the next candle: EMA 9 must first fall below EMA 21 (a close under ~${usd(m.cross_price, 0)}, ${away(m.cross_price)}). Next candle closes ${m.next_close_at.slice(11, 16)} UTC, in ${nextIn} min.`
+    if (w.position) text = t.trailing
+      ? `In trade. The trailing stop is at ${usd(t.stop_price, 0)} (${away(t.stop_price)}) and rises as the price makes new highs.`
+      : `In trade. It sells at the −2% stop (${usd(t.stop_price, 0)}). Above ${usd(t.trail_starts_at, 0)} (+3.5%) the stop starts trailing 1% under the highest price.`
+    else if (!m.above_ema200) text = `Staying in cash: the price is ${Math.abs(m.ema200_gap_pct).toFixed(2)}% below EMA 200. RSI is ${m.rsi.toFixed(1)}. ${nextText}`
+    else if (m.rsi_state === "waiting_for_cross") text = `Armed: RSI dipped to ${m.rsi_lowest_in_dip.toFixed(1)} and is now ${m.rsi.toFixed(1)}. It buys if an hourly candle closes with RSI above 40 while above EMA 200. ${nextText}`
+    else text = `Waiting for a dip: RSI is ${m.rsi.toFixed(1)}; it has to drop below 35 before a buy is possible. ${nextText}`
+    if (m.cooling_down) text += ` Cooling down after a loss until ${m.cooldown_until} UTC.`
     $("closeness").textContent = text
+
+    $("tradebox").hidden = !t
+    if (t) {
+      $("stopLabel").textContent = t.trailing ? "Trailing stop (active)" : "Stop loss (−2%)"
+      $("stopPrice").textContent = usd(t.stop_price, 0)
+      $("stopNote").textContent = away(t.stop_price)
+      $("highSince").textContent = usd(t.high_since_entry, 0)
+      $("trailStart").textContent = usd(t.trail_starts_at, 0)
+      $("trailNote").textContent = t.trailing ? "reached: trailing 1% under the high" : away(t.trail_starts_at)
+    }
   }
 
   // Trial report
@@ -280,7 +330,7 @@ function render(d) {
     [t.pnl_usd === "" ? "" : signed(+t.pnl_usd) + ` (${t.pnl_pct}%)`, "num " + (t.pnl_usd === "" ? "" : +t.pnl_usd >= 0 ? "pos" : "neg")],
     [usd(+t.balance_after), "num"], [t.reason, "muted"],
   ]))
-  $("trades").replaceChildren(...(rows.length ? rows : [cellRow([["No trades yet. The first buy needs EMA 9 to cross above EMA 21 on a 15-minute candle, with RSI 40–65.", "empty", 7]])]))
+  $("trades").replaceChildren(...(rows.length ? rows : [cellRow([["No trades yet in this trial. The first buy needs the price above EMA 200, and RSI to dip below 35 then close back above 40 on a 1-hour candle. That can take days or weeks.", "empty", 7]])]))
   $("updated").textContent = `Page updated ${new Date().toLocaleTimeString()} · refreshes every minute`
 }
 

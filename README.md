@@ -2,7 +2,7 @@
 
 > **PAPER MODE ONLY.** Fake money, real prices. This bot never places a real order and needs no API key.
 
-> **Two bots, two strategies.** The **online bot** (dashboard below) runs the current paper trial with **EMA 9/21 + RSI 14 on 15-minute candles**. The **Python bot** described next (`python main.py`) still uses the 20-day breakout.
+> **Two bots, two strategies.** The **online bot** (dashboard below) runs the current paper trial with **V4-C, an RSI pullback strategy on 1-hour candles** (75% position size). The **Python bot** described next (`python main.py`) still uses the 20-day breakout.
 
 **Python bot strategy: 20-day breakout on daily candles.** Every 60 seconds the bot:
 1. Gets the live BTC/USDT price and the last 100 **daily** candles from Binance's public API.
@@ -18,41 +18,45 @@
 
 The online bot runs on Netlify, so it keeps going when your computer is off. It's in the `web/` folder.
 
-> **It uses a different strategy from the Python bot.** Online: **EMA 9/21 + RSI 14 on 15-minute candles** (Trial 2, see `TRIAL.md`). The Python bot (`main.py`) still runs the 20-day breakout.
+> **It uses a different strategy from the Python bot.** Online: **V4-C RSI pullback on 1-hour candles, 75% position size** (Trial 3, see `TRIAL.md`). The Python bot (`main.py`) still runs the 20-day breakout. Earlier online strategies (the breakout, then V1 EMA 9/21 + RSI on 15-minute candles) are archived in Netlify Blobs under `archive/…`.
 
-**Strategy (online):**
-- **Buy:** EMA 9 crosses above EMA 21 on a finished 15-minute candle, with RSI 14 between 40 and 65.
-- **Sell:** EMA 9 crosses below EMA 21, or the price hits the **−1.5% stop loss** or the **+3% take profit**.
-- Each trade uses the whole $1,000 balance. 0.1% fees on every buy and sell.
+**Strategy (online, `web/src/live.mts`):**
+- **Trend filter:** only buys while the last finished 1-hour candle closed **above EMA 200**. Below it, it stays in cash.
+- **Buy:** RSI 14 drops **below 35**, then a finished 1-hour candle closes with RSI back **above 40** (buy the bounce).
+- **Sell:** a **−2% stop loss**, or a **trailing stop**: once the price has been **+3.5%** above the buy, the stop moves to at least the buy price and trails **1% below the highest price**. No EMA exit, no fixed target.
+- **Cooldown:** no buys for 4 hours after a losing trade.
+- Each trade uses **75% of the balance**. 0.1% fees on every buy and sell.
 
 **How it works:**
 - A scheduled function runs every **5 minutes**, 24/7. Each round it:
   1. takes the close of the 5-minute candle that just finished as the price;
-  2. checks the stop loss and take profit;
-  3. acts on a new 15-minute candle's signal, at most once per candle.
+  2. checks the stop loss and trailing stop;
+  3. acts on a new 1-hour candle's signal, at most once per candle.
 
   The fake wallet is saved in Netlify Blobs storage.
 - The dashboard shows:
   - the status and wallet
-  - **EMA 9, EMA 21 and RSI 14**
-  - **how close a buy signal is**: the gap between the EMAs, and where RSI sits against the 40–65 buy zone
+  - **EMA 200** and whether the price is above it, and the **current RSI 14** on a meter marking 35 and 40
+  - the **RSI state**: waiting for RSI below 35 → waiting for a cross back above 40 → in trade
+  - while in a trade: the **stop or trailing stop price**, the highest price since the buy, and where trailing starts
   - the trial criteria and every trade
 
   It refreshes every minute.
 - **"Keep it running"** starts the bot. Anyone with the link can press it. **"Pause"** asks for a password, so a stranger can't stop your trial. The password is the `CONTROL_PASSWORD` environment variable in Netlify (Project configuration → Environment variables). To change it, edit it there, then redeploy.
-- While paused, the bot still sells at the stop or target. It just doesn't open new trades.
+- While paused, the bot still sells at the stop or trailing stop. It just doesn't open new trades.
+- Expect long quiet stretches: the backtests made about 15–25 trades a year, and none while the price is below EMA 200.
 
-**Backtest page:** the dashboard's **"Backtest last 30 days"** button opens https://prime-trader-paper.netlify.app/backtest. Press **Run backtest** and it runs the live rules over the last 30 days of Binance 15-minute candles, starting from $1,000. It shows the final balance, total trades, win rate, best and worst trade, and the last 10 trades, and says plainly whether the strategy lost money. It uses the live bot's own code (`web/src/backtest.mts` calls the same `runTick`), and it never touches the live wallet.
+**Backtest page:** the dashboard's **"Backtests"** button opens https://prime-trader-paper.netlify.app/backtest. Press **Run backtest** and it runs V1 (the live strategy until 2026-12-16, now retired) over the last 30 days of Binance 15-minute candles, starting from $1,000. It shows the final balance, total trades, win rate, best and worst trade, and the last 10 trades, and says plainly whether the strategy lost money. It uses V1's own code (`web/src/backtest.mts` calls the same `runTick`), and it never touches the live wallet.
 
-**Strategy V2 (candidate, not live):** `web/src/v2/`. It uses 1-hour candles, only buys when the price is above EMA 200, buys on an EMA 9/21 cross up with RSI 45–65, waits 4 hours after a losing trade, and puts 25% of the balance into each trade. Stop (−1.5%) and target (+3%) are the same as V1. The backtest page compares both on the same prices over the last **30, 180 and 365 days**, with one button each ("Compare V1 vs V2", "Run 180d", "Run 365d"). Long periods download up to ~150,000 candles in 1,000-candle pages and take about 6 seconds. Results are saved for 15 minutes, so repeat clicks are instant. For longer periods, with a month-by-month view of V2, run `node scripts/compare.mts 180 365` from `web/`. The live bot still runs V1.
+**Strategy V2 (tested, never live):** `web/src/v2/`. It uses 1-hour candles, only buys when the price is above EMA 200, buys on an EMA 9/21 cross up with RSI 45–65, waits 4 hours after a losing trade, and puts 25% of the balance into each trade. Stop (−1.5%) and target (+3%) are the same as V1. The backtest page compares both on the same prices over the last **30, 180 and 365 days**, with one button each ("Compare V1 vs V2", "Run 180d", "Run 365d"). Long periods download up to ~150,000 candles in 1,000-candle pages and take about 6 seconds. Results are saved for 15 minutes, so repeat clicks are instant. For longer periods, with a month-by-month view of V2, run `node scripts/compare.mts 180 365` from `web/`.
 
-**Strategy V3 (candidate, not live):** `web/src/v3/`. It buys exactly like V2 but exits differently. There's no EMA cross-down exit and no +3% target. Instead it has a −2% stop, and once the price has been +2% above the entry the stop moves to at least break-even, then trails 1.5% below the highest price. The backtest page compares V2 vs V3 over 180 and 365 days, including average win, average loss and biggest win. To try all 27 combinations of V3's exit settings (stop, trail start, trail distance), with an overfitting check, run `node scripts/sweep_v3.mts` from `web/`.
+**Strategy V3 (tested, never live):** `web/src/v3/`. It buys exactly like V2 but exits differently. There's no EMA cross-down exit and no +3% target. Instead it has a −2% stop, and once the price has been +2% above the entry the stop moves to at least break-even, then trails 1.5% below the highest price. The backtest page compares V2 vs V3 over 180 and 365 days, including average win, average loss and biggest win. To try all 27 combinations of V3's exit settings (stop, trail start, trail distance), with an overfitting check, run `node scripts/sweep_v3.mts` from `web/`.
 
-**V4 entry test (not live):** `web/src/v4/`. It compares three entries with identical exits: −2% stop, trailing from +3.5%, 1% trail, 25% position, 4-hour cooldown, and only above EMA 200 on 1-hour candles. The entries are A) EMA 9/21 cross + RSI 45–65, B) 20-hour breakout + RSI < 70, and C) RSI pullback below 35, then back above 40. To run it, use `node scripts/compare_v4.mts` from `web/`.
+**V4 entry test:** `web/src/v4/`. It compares three entries with identical exits: −2% stop, trailing from +3.5%, 1% trail, 25% position, 4-hour cooldown, and only above EMA 200 on 1-hour candles. The entries are A) EMA 9/21 cross + RSI 45–65, B) 20-hour breakout + RSI < 70, and C) RSI pullback below 35, then back above 40. To run it, use `node scripts/compare_v4.mts` from `web/`. Entry C at 75% is now the live strategy.
 
 **Bull vs bear test:** `node scripts/compare_periods.mts` (from `web/`) runs V2, V3 and V4 A/B/C on the 2023–2024 bull run (BTC +466%) and on the last 365 days. It downloads about 210,000 five-minute candles in 1,000-candle pages and reports any gaps in the data. `node scripts/sizing.mts` tests V3 and V4-C at 25%, 50%, 75% and 100% position size on both periods. It measures drawdown every 5 minutes, with the open trade counted.
 
-The trial report also replays that code over the trial dates to check the live trades. To backtest from the command line (Node 22 or newer), run this from `web/`:
+The trial report replays the live strategy's own code (`replayLive` in `web/src/live.mts`) over the trial dates to check the live trades. To backtest V1 from the command line (Node 22 or newer), run this from `web/`:
 
 ```bash
 npm install
@@ -62,7 +66,7 @@ npm install
 node scripts/backtest.mts 30
 ```
 
-Expect it to lose. On the 30 days before the trial it made −20.3% (64 trades, 20% won). Over a year it made −88.8%.
+V1 loses: on the 30 days before Trial 2 it made −20.3% (64 trades, 20% won). Over a year it made −88.8%.
 
 **To redeploy** after a change, run this from `web/`, after `npx netlify login` and `npx netlify link`:
 
@@ -184,7 +188,7 @@ It prints the final balance, number of trades, win rate, biggest loss, max drawd
 | `TRIAL.md` | **The paper trial's pass criteria**, fixed before the trial started: what counts as "proven" |
 | `PLAN.md` | The original design plan |
 | `CLAUDE.md` | Project rule: paper trading only |
-| `web/` | The online bot (EMA/RSI on 15-minute candles): dashboard (`public/`), scheduled bot and API (`netlify/functions/`), strategy, wallet and trial report (`src/`), backtest (`scripts/backtest.mts`) |
+| `web/` | The online bot (V4-C RSI pullback on 1-hour candles): dashboard (`public/`), scheduled bot and API (`netlify/functions/`), strategy, wallet and trial report (`src/`), backtest (`scripts/backtest.mts`) |
 
 ## Troubleshooting
 

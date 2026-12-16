@@ -69,18 +69,18 @@
 
   <section class="card run">
     <div>
-      <div style="font-weight:700;font-size:18px">Last 30 days, exact live rules</div>
+      <div style="font-weight:700;font-size:18px">Last 30 days · V1 (the live strategy until 2026-12-16, now retired)</div>
       <div class="muted">
         EMA 9/21 crossover + RSI 40–65 on BTC/USDT 15-minute candles from Binance. $1,000 paper balance,
-        −1.5% stop loss, +3% take profit, 0.1% fees. It runs the live bot's own code on past prices,
-        checking every 5 minutes like the live bot. Takes a few seconds.
+        −1.5% stop loss, +3% take profit, 0.1% fees. It runs V1's own code on past prices,
+        checking every 5 minutes. Takes a few seconds. The live bot now runs V4-C (see the dashboard).
       </div>
     </div>
     <div><button id="run">▶ Run backtest</button></div>
   </section>
 
   <section class="card">
-    <div style="font-weight:700;font-size:18px">Compare V1 (live) vs Strategy V2 (candidate, not live)</div>
+    <div style="font-weight:700;font-size:18px">Compare V1 (retired) vs Strategy V2 (tested, never live)</div>
     <div class="muted">
       V1: 15-minute candles · EMA 9/21 cross up with RSI 40–65 · 100% of the balance per trade.
       V2: 1-hour candles · buys only when the price is above EMA 200 · EMA 9/21 cross up with RSI 45–65 ·
@@ -103,7 +103,7 @@
   </section>
 
   <section class="card">
-    <div style="font-weight:700;font-size:18px">Compare V2 vs Strategy V3 (candidate, not live): same entries, new exits</div>
+    <div style="font-weight:700;font-size:18px">Compare V2 vs Strategy V3 (tested, never live): same entries, new exits</div>
     <div class="muted">
       V3 buys exactly like V2 (1-hour candles, above EMA 200, EMA 9/21 cross up with RSI 45–65, 25% per trade, 4-hour cooldown after a loss).
       Its exits are different: no EMA cross-down exit and no +3% target. A −2% stop; once the price has been +2% above the entry,
@@ -212,8 +212,8 @@ const exitsText = (r) => [
 ].filter(Boolean).join(", ") || "–"
 
 const PAIRS = {
-  v1v2: { keys: ["v1", "v2"], names: ["V1", "V2"], heads: ["V1 (live)", "V2 (candidate)"] },
-  v2v3: { keys: ["v2", "v3"], names: ["V2", "V3"], heads: ["V2 (candidate)", "V3 (candidate)"] },
+  v1v2: { keys: ["v1", "v2"], names: ["V1", "V2"], heads: ["V1 (retired)", "V2 (tested)"] },
+  v2v3: { keys: ["v2", "v3"], names: ["V2", "V3"], heads: ["V2 (tested)", "V3 (tested)"] },
 }
 
 function renderCompare(box, d, pairName) {

@@ -9,20 +9,24 @@ import type { Config } from "@netlify/functions"
 import { getStore } from "@netlify/blobs"
 import { createHash, timingSafeEqual } from "node:crypto"
 import { getCandlesRange, getClosedCandles, getCurrentPrice } from "../../src/binance.mts"
-import { INTERVAL_MS, signalCheck, WINDOW } from "../../src/strategy.mts"
+import { LIVE_POSITION_FRACTION, LIVE_STRATEGY_ID, LIVE_WINDOW, newLiveState } from "../../src/live.mts"
+import { PULLBACK_RSI_LOW, PULLBACK_RSI_TRIGGER, pullbackState } from "../../src/v4/entries.mts"
+import { V4_EXITS, type V4State } from "../../src/v4/tick.mts"
 import { buildReport, toMs } from "../../src/report.mts"
-import { equity, newState, stamp, STRATEGY_ID, type BotState } from "../../src/trader.mts"
+import { equity, stamp } from "../../src/trader.mts"
 
 const STEP_MS = 5 * 60_000
 type Control = { running: boolean; changed_at: string | null }
 
 const store = () => getStore({ name: "bot", consistency: "strong" })
 
-async function load(): Promise<[BotState, Control]> {
+const HOUR_MS = 3_600_000
+
+async function load(): Promise<[V4State, Control]> {
   const s = store()
-  let state = ((await s.get("state", { type: "json" })) as BotState | null) ?? newState()
+  let state = ((await s.get("state", { type: "json" })) as V4State | null) ?? newLiveState()
   // A wallet from an older strategy is archived by the next bot round; until then show a fresh one
-  if (state.strategy !== STRATEGY_ID) state = newState()
+  if (state.strategy !== LIVE_STRATEGY_ID) state = newLiveState()
   const control = ((await s.get("control", { type: "json" })) as Control | null) ?? { running: false, changed_at: null }
   return [state, control]
 }
@@ -43,33 +47,56 @@ async function status(): Promise<Response> {
   let market: Record<string, unknown> | null = null
   let marketError: string | null = null
   try {
-    const candles = await getClosedCandles("15m", WINDOW, now)
+    const candles = await getClosedCandles("1h", LIVE_WINDOW, now)
     const newest = candles[candles.length - 1]
     price = await getCurrentPrice().catch(() => newest.close)
+    const pb = pullbackState(candles)
+    const p = state.position
+    const coolingDown = state.cooldown_until != null && now < state.cooldown_until
     market = {
       price,
       last_close: newest.close,
-      last_close_at: stamp(new Date(newest.time + INTERVAL_MS)),
-      next_close_at: stamp(new Date(newest.time + 2 * INTERVAL_MS)),
-      ...signalCheck(candles.map((c) => c.close), !!state.position),
+      last_close_at: stamp(new Date(newest.time + HOUR_MS)),
+      next_close_at: stamp(new Date(newest.time + 2 * HOUR_MS)),
+      ema200: pb.ema200,
+      above_ema200: pb.above_ema200,
+      ema200_gap_pct: (pb.close / pb.ema200 - 1) * 100,
+      rsi: pb.rsi,
+      rsi_lowest_in_dip: pb.rsi_lowest_in_dip,
+      rsi_low: PULLBACK_RSI_LOW,
+      rsi_trigger: PULLBACK_RSI_TRIGGER,
+      // in_trade / waiting_for_cross (RSI has been below 35) / waiting_for_dip
+      rsi_state: p ? "in_trade" : pb.state,
+      buy_signal_on_last_candle: pb.buy_signal,
+      cooling_down: coolingDown,
+      cooldown_until: coolingDown ? stamp(new Date(state.cooldown_until!)) : null,
+      trade: p ? {
+        stop_price: p.stop_loss,
+        trailing: !!state.trailing,
+        high_since_entry: state.high_since_entry,
+        trail_starts_at: p.entry_price * (1 + V4_EXITS.trail_start_pct),
+        hard_stop: p.entry_price * (1 - V4_EXITS.stop_loss_pct),
+      } : null,
+      rules: { ...V4_EXITS, position_fraction: LIVE_POSITION_FRACTION },
     }
   } catch (error) {
     marketError = error instanceof Error ? error.message : String(error)
   }
-  // The trial report replays the backtest over the trial's dates: 15-minute candles from 25 hours
-  // before the start (for the indicators), and every 5-minute candle since the start
+  // The trial report replays the backtest over the trial's dates: 1-hour candles from 602 hours
+  // before the start (for EMA 200), and every 5-minute candle since the start
   let reportData = null
   if (state.started_at) {
     const startMs = toMs(state.started_at)
     reportData = await Promise.all([
-      getCandlesRange("15m", startMs - (WINDOW + 2) * INTERVAL_MS, now),
+      getCandlesRange("1h", startMs - (LIVE_WINDOW + 2) * HOUR_MS, now),
       getCandlesRange("5m", Math.floor(startMs / STEP_MS) * STEP_MS - STEP_MS, now),
-    ]).then(([c15, c5]) => ({ c15, c5 })).catch(() => null)
+    ]).then(([c1h, c5]) => ({ c1h, c5 })).catch(() => null)
   }
   const report = buildReport(state, reportData, now, price)
   return Response.json(
     {
       now: stamp(new Date(now)),
+      strategy: state.strategy,
       control,
       market,
       market_error: marketError,

@@ -1,4 +1,4 @@
-// backtest.mts - runs the live bot's exact rules over past prices and summarises the result.
+// backtest.mts - runs V1 (the live strategy until 2026-12-16) over past prices and summarises the result.
 // PAPER TRADING ONLY: a simulation on real past Binance prices, no orders.
 //
 // It doesn't have its own copy of the strategy: it calls replay() in report.mts, which feeds past
@@ -57,7 +57,7 @@ const EXIT_NAMES: Record<string, string> = { TAKE_PROFIT: "TAKE_PROFIT", STOP_LO
 // What any replay returns (V1's replay in report.mts, V2's in v2/replay.mts)
 type Replayed = { state: BotState; lastStepMs: number; lastPrice: number; ret: number }
 
-// V1 (the live strategy) over the last `days` days
+// V1 (live until 2026-12-16, now retired) over the last `days` days
 export async function runBacktest(days: number, nowMs = Date.now()): Promise<BacktestResult> {
   const from = Math.floor((nowMs - days * DAY_MS) / STEP_MS) * STEP_MS
   const [c15, c5] = await Promise.all([

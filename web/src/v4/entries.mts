@@ -70,3 +70,26 @@ export const ENTRIES: Record<EntryName, (candles: Candle[]) => boolean> = {
     return dippedLow && aboveTrend(closes)
   },
 }
+
+// For the dashboard: where the pullback entry (C) stands on the newest finished 1-hour candle.
+//   "waiting_for_dip":   RSI hasn't been below 35 in the current stretch (or is above 40)
+//   "waiting_for_cross": RSI has been below 35 and is still at or below 40; a cross above 40 buys,
+//                        if the price is above EMA 200 at that moment
+export function pullbackState(candles: Candle[]) {
+  const closes = candles.map((c) => c.close)
+  const r = rsiSeries(closes)
+  const n = closes.length - 1
+  const trend = ema(closes, EMA_TREND)[n]
+  let k = n, lowest = Infinity
+  while (k >= 0 && r[k] <= PULLBACK_RSI_TRIGGER) { lowest = Math.min(lowest, r[k]); k-- }
+  const armed = r[n] <= PULLBACK_RSI_TRIGGER && lowest < PULLBACK_RSI_LOW
+  return {
+    close: closes[n],
+    ema200: trend,
+    above_ema200: closes[n] > trend,
+    rsi: r[n],
+    rsi_lowest_in_dip: Number.isFinite(lowest) ? lowest : null,
+    state: armed ? "waiting_for_cross" : "waiting_for_dip",
+    buy_signal: ENTRIES.C(candles),
+  }
+}

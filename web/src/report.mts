@@ -1,9 +1,12 @@
 // report.mts - the backtest replay and the trial report (the online version of trial_report.py).
-// The criteria are copied from TRIAL.md (Trial 2, set 2026-12-16 before it started).
+// The criteria are copied from TRIAL.md (Trial 3, set 2026-12-16 before it started).
+// The trial report checks the LIVE strategy (V4-C, src/live.mts). replay() below is V1's, kept for
+// the backtest page.
 
 import { WINDOW, type Candle } from "./strategy.mts"
 import { runTick } from "./tick.mts"
 import { equity, newState, type BotState, type TradeRow } from "./trader.mts"
+import { replayLive } from "./live.mts"
 
 const DAY_MS = 86_400_000
 const MIN_MS = 60_000
@@ -11,8 +14,8 @@ const STEP_MS = 5 * MIN_MS // The bot runs every 5 minutes
 const CANDLE_MS = 15 * MIN_MS // Strategy candles
 
 // --- Criteria from TRIAL.md (change only as TRIAL.md allows) ---
-const MIN_DAYS = 30
-const MIN_TRADES = 20
+const MIN_DAYS = 90
+const MIN_TRADES = 15
 const MATCH_MINUTES = 15
 const MATCH_PCT_POINTS = 3
 const MAX_LOSS_PCT = 3
@@ -22,7 +25,7 @@ const FAIL_LOSS_PCT = 5
 
 export type ReplayResult = { state: BotState; steps: number; lastStepMs: number; lastPrice: number; ret: number }
 
-// Replay the live bot over the past: a fresh $1000 wallet, the SAME runTick the live bot uses,
+// Replay V1 (the live strategy until 2026-12-16) over the past: a fresh $1000 wallet, the SAME runTick the live bot uses,
 // one round per finished 5-minute candle from fromMs onwards.
 // c15 must start at least 100 candles (25 hours) before fromMs; c5 must cover fromMs onwards.
 export function replay(c15: Candle[], c5: Candle[], fromMs: number): ReplayResult {
@@ -61,7 +64,7 @@ export type Report = {
   backtest: { expected: TradeRow[]; return_pct: number } | null
 }
 
-export type ReportData = { c15: Candle[]; c5: Candle[] }
+export type ReportData = { c1h: Candle[]; c5: Candle[] }
 
 // Build the trial report. `data` = candles covering the trial (see api.mts), or null if Binance was unreachable.
 export function buildReport(state: BotState, data: ReportData | null, nowMs: number, price: number | null): Report {
@@ -100,7 +103,7 @@ export function buildReport(state: BotState, data: ReportData | null, nowMs: num
   let matchDetail = "couldn't check (Binance unreachable)"
   if (data) {
     // The live round at time T trades on the 5-minute candle that finished at T, so start there
-    const result = replay(data.c15, data.c5, Math.floor(startMs / STEP_MS) * STEP_MS)
+    const result = replayLive(data.c1h, data.c5, Math.floor(startMs / STEP_MS) * STEP_MS)
     if (result.steps > 0) {
       // Live trades made from candles the replay has also seen
       const cutoff = result.lastStepMs + STEP_MS
@@ -125,7 +128,7 @@ export function buildReport(state: BotState, data: ReportData | null, nowMs: num
   }
 
   const criteria: Report["criteria"] = [
-    { label: "1. 30 days and 20 trades", status: days >= MIN_DAYS && closed >= MIN_TRADES ? "PASS" : "NOT YET",
+    { label: `1. ${MIN_DAYS} days and ${MIN_TRADES} trades`, status: days >= MIN_DAYS && closed >= MIN_TRADES ? "PASS" : "NOT YET",
       detail: `day ${Math.floor(days)} of ${MIN_DAYS}, ${closed} of ${MIN_TRADES} closed trades` },
     { label: "2. Matches the backtest", status: problems === null ? "UNKNOWN" : problems.length ? "FAIL" : "PASS", detail: matchDetail },
     { label: "3. Balance at or above start", status: eq >= start ? "PASS" : "NOT YET",

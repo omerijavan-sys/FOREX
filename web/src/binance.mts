@@ -37,7 +37,7 @@ function toCandle(k: any[]): Candle & { closeTime: number } {
 const INTERVAL_MS: Record<string, number> = { "5m": 300_000, "15m": 900_000, "1h": 3_600_000 }
 
 // The last `count` FINISHED candles of this size, oldest first. A candle still forming is left out.
-export async function getClosedCandles(interval: "5m" | "15m", count: number, nowMs = Date.now()): Promise<Candle[]> {
+export async function getClosedCandles(interval: "5m" | "15m" | "1h", count: number, nowMs = Date.now()): Promise<Candle[]> {
   const raw = await getJSON("/api/v3/klines", { symbol: SYMBOL, interval, limit: count + 2 })
   if (!Array.isArray(raw) || raw.length < 2) throw new Error("Unexpected candle data from Binance")
   const done = raw.map(toCandle).filter((c) => c.closeTime < nowMs)
