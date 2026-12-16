@@ -10,7 +10,23 @@
 
 **Why this strategy?** The first strategy (EMA 9/21 + RSI) lost money in every test: −88% in 30 days on 1-minute candles, and −28% over a year on 1-hour candles. That includes 2024, when BTC rose 151%. This breakout made **+101% over about 6 years** in `trend_test.py`, with a worst drop of about 15%. That's evidence, not proof, which is why it's being paper traded first.
 
-## How to run it
+## The online bot (recommended for the trial)
+
+**Dashboard: https://prime-trader-paper.netlify.app**
+
+The same bot also runs online, so it keeps going when your computer is off. It's in the `web/` folder and hosted free on Netlify:
+
+- A scheduled function checks the price every **5 minutes**, 24/7, and saves the fake wallet in Netlify Blobs storage.
+- The dashboard shows the status, wallet, trial criteria and every trade. It refreshes every minute.
+- **"Keep it running"** starts the bot (anyone with the link can press it). **"Pause"** asks for a password, so a stranger can't stop your trial. The password is the `CONTROL_PASSWORD` environment variable in Netlify (Project configuration → Environment variables); change it there, then redeploy.
+- While paused, the bot still sells if the stop loss is hit. It just doesn't open new trades.
+- The download links give `state.json` and `trades.csv` in the same format as the Python bot, so `python trial_report.py` works on them.
+- It's a line-by-line TypeScript copy of the Python code (`web/src/`). It made the identical 34 trades over the 6-year backtest.
+- **To redeploy** after a change: from `web/`, run `npx netlify deploy --prod` (after `npx netlify login` and `npx netlify link`). The saved wallet survives redeploys.
+
+Don't run the Python bot and the online bot as the same trial. They keep separate wallets.
+
+## How to run it on your computer
 
 You need **Python 3.9 or newer**. Check with:
 
@@ -122,6 +138,7 @@ It prints the final balance, number of trades, win rate, biggest loss, max drawd
 | `TRIAL.md` | **The paper trial's pass criteria**, fixed before the trial started: what counts as "proven" |
 | `PLAN.md` | The original design plan |
 | `CLAUDE.md` | Project rule: paper trading only |
+| `web/` | The online version: dashboard (`public/`), scheduled bot and API (`netlify/functions/`), and the TypeScript copy of the strategy and trader (`src/`) |
 
 ## Troubleshooting
 

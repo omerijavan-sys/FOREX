@@ -1,0 +1,10 @@
+{
+  "name": "prime-trader-paper",
+  "private": true,
+  "type": "module",
+  "description": "Paper trading bot (20-day breakout) running on Netlify, with a dashboard. Fake money only.",
+  "dependencies": {
+    "@netlify/blobs": "^11.1.13",
+    "@netlify/functions": "^7.0.0"
+  }
+}

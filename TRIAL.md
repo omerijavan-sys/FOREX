@@ -50,3 +50,4 @@ The criteria can only change **before** results are checked against them. Each c
 ## Change log
 
 - 2026-12-16: criteria set.
+- 2026-12-16 (before any results were checked): the trial runs on the online bot (`web/`, hosted on Netlify), not on `python main.py`, so it keeps going 24/7 without a computer left on. It is a line-by-line TypeScript copy of the Python bot; replaying the same ~6 years of daily candles through both gave the identical 34 trades and final balance ($2,013.97). It checks every 5 minutes instead of every 60 seconds, so a stop can fill a little further past its level. The trial clock started at its first check while running: **2026-12-16 16:35:19 UTC**. To run `trial_report.py`, download `state.json` and `trades.csv` from the dashboard into this folder first. The criteria themselves are unchanged.

@@ -1,0 +1,7 @@
+# Netlify config for the paper trading bot. PAPER MODE ONLY: no real orders anywhere.
+[build]
+  publish = "public"
+  command = "echo 'No build step: static page + functions'"
+
+[functions]
+  directory = "netlify/functions"

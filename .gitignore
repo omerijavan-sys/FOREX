@@ -6,3 +6,5 @@ trades.csv
 backtest_trades.csv
 state.json
 state.json.tmp
+web/node_modules/
+web/.netlify/

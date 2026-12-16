@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prime Trader · Paper mode</title>
+<meta name="robots" content="noindex">
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #14171c; --muted: #5d6673; --line: #e3e6eb;
+    --green: #127a3f; --green-bg: #e6f4ec; --red: #b3261e; --red-bg: #fbeae9;
+    --amber: #8a5a00; --amber-bg: #fdf3dc; --blue: #1f5fbf; --grey-bg: #eef0f3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1216; --card: #171b21; --ink: #e8ebef; --muted: #98a2ae; --line: #2a3039;
+      --green: #4cc38a; --green-bg: #12291e; --red: #ff8a80; --red-bg: #321715;
+      --amber: #f0b54a; --amber-bg: #2e2412; --blue: #7aa7ff; --grey-bg: #222831; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: 15px; margin: 0 0 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .badge { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--amber-bg); color: var(--amber); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+  .control { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center; }
+  @media (max-width: 640px) { .control { grid-template-columns: 1fr; } }
+  .state { font-size: 24px; font-weight: 750; display: flex; align-items: center; gap: 10px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
+  .running .dot { background: var(--green); box-shadow: 0 0 0 4px var(--green-bg); }
+  .paused .dot { background: var(--amber); }
+  .sub { color: var(--muted); margin-top: 4px; }
+  button { font: inherit; font-weight: 650; border-radius: 10px; padding: 12px 20px; cursor: pointer; border: 1px solid transparent; }
+  button:disabled { opacity: .6; cursor: default; }
+  .primary { background: var(--green); color: #fff; font-size: 17px; padding: 14px 26px; }
+  .secondary { background: transparent; color: var(--ink); border-color: var(--line); }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  @media (max-width: 760px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .kpi .label { color: var(--muted); font-size: 13px; }
+  .kpi .value { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .kpi .note { color: var(--muted); font-size: 13px; }
+  .pos { color: var(--green); } .neg { color: var(--red); }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  td.num, th.num { text-align: right; }
+  .pill { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 6px; white-space: nowrap; }
+  .PASS { background: var(--green-bg); color: var(--green); }
+  .FAIL, .STOP, .FAILED { background: var(--red-bg); color: var(--red); }
+  .NOT_YET, .UNKNOWN, .IN_PROGRESS, .NOT_STARTED { background: var(--grey-bg); color: var(--muted); }
+  .PASSED { background: var(--green-bg); color: var(--green); }
+  .verdict { padding: 12px 14px; border-radius: 10px; margin-bottom: 12px; font-weight: 600; }
+  .alarm { background: var(--red-bg); color: var(--red); padding: 10px 14px; border-radius: 10px; margin-top: 10px; }
+  .warn { background: var(--amber-bg); color: var(--amber); padding: 10px 14px; border-radius: 10px; margin-top: 12px; }
+  .muted { color: var(--muted); }
+  .empty { color: var(--muted); padding: 8px 0; }
+  footer { color: var(--muted); font-size: 13px; margin-top: 8px; }
+  a { color: var(--blue); }
+  .scroll { overflow-x: auto; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Prime Trader</h1>
+    <span class="badge">PAPER MODE · fake money, real prices, no real orders</span>
+  </header>
+
+  <section class="card control" id="control">
+    <div>
+      <div class="state" id="state"><span class="dot"></span><span id="stateText">Loading…</span></div>
+      <div class="sub" id="stateSub"></div>
+      <div class="sub" id="lastCheck"></div>
+      <div id="health"></div>
+    </div>
+    <div id="buttons"></div>
+  </section>
+
+  <section class="kpis">
+    <div class="kpi"><div class="label">BTC price</div><div class="value" id="price">–</div><div class="note" id="priceNote"></div></div>
+    <div class="kpi"><div class="label">Account value</div><div class="value" id="equity">–</div><div class="note" id="equityNote"></div></div>
+    <div class="kpi"><div class="label">Position</div><div class="value" id="position">–</div><div class="note" id="positionNote"></div></div>
+    <div class="kpi"><div class="label">Next trigger</div><div class="value" id="trigger">–</div><div class="note" id="triggerNote"></div></div>
+  </section>
+  <div style="height:16px"></div>
+
+  <section class="card">
+    <h2>Paper trial · pass criteria (TRIAL.md)</h2>
+    <div class="verdict" id="verdict">–</div>
+    <div class="scroll"><table>
+      <thead><tr><th>Criterion</th><th>Status</th><th>Details</th></tr></thead>
+      <tbody id="criteria"></tbody>
+    </table></div>
+    <div id="alarms"></div>
+  </section>
+
+  <section class="card">
+    <h2>Trades</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Time (UTC)</th><th>Action</th><th class="num">Price</th><th class="num">BTC</th><th class="num">P&amp;L</th><th class="num">Cash after</th><th>Reason</th></tr></thead>
+      <tbody id="trades"></tbody>
+    </table></div>
+    <footer>Download: <a href="/api/trades.csv">trades.csv</a> · <a href="/api/state.json">state.json</a> (same format as the Python bot, for <code>trial_report.py</code>)</footer>
+  </section>
+
+  <section class="card">
+    <h2>How it works</h2>
+    <p class="muted" style="margin:0">
+      The bot runs on Netlify's servers every 5 minutes, all day, every day, whether or not this page is open.
+      Strategy: <b>20-day breakout</b> on daily candles. Buy when a day closes above the highest high of the previous 20 days;
+      sell when a day closes below the lowest low of the previous 10 days, or at a stop 2× the typical daily range below the entry.
+      Each trade is sized so hitting the stop loses at most 2% of the balance. 0.1% fees on every buy and sell.
+      Expect about 6 trades a year. While <b>paused</b>, it makes no new trades, but still sells an open trade if it hits its stop.
+    </p>
+  </section>
+  <footer id="updated"></footer>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id)
+const usd = (n, d = 2) => n == null ? "–" : "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })
+const signed = (n) => (n >= 0 ? "+" : "−") + usd(Math.abs(n)).slice(0)
+const minutesSince = (t) => t ? Math.round((Date.now() - Date.parse(t.replace(" ", "T") + "Z")) / 60000) : null
+const cls = (s) => String(s).replace(/ /g, "_")
+
+function cellRow(cells) {
+  const tr = document.createElement("tr")
+  for (const [text, className, span] of cells) {
+    const td = document.createElement("td")
+    td.textContent = text
+    if (className) td.className = className
+    if (span) td.colSpan = span
+    tr.appendChild(td)
+  }
+  return tr
+}
+
+function pillRow(label, status, detail) {
+  const tr = document.createElement("tr")
+  const a = document.createElement("td"); a.textContent = label
+  const b = document.createElement("td"); const p = document.createElement("span"); p.className = "pill " + cls(status); p.textContent = status; b.appendChild(p)
+  const c = document.createElement("td"); c.textContent = detail; c.className = "muted"
+  tr.append(a, b, c)
+  return tr
+}
+
+function render(d) {
+  const running = d.control.running
+  const started = !!d.report.started_at
+  const sinceTick = minutesSince(d.health.last_tick_at)
+
+  // Status and buttons
+  $("control").className = "card control " + (running ? "running" : "paused")
+  $("stateText").textContent = running ? "Running" : (started ? "Paused" : "Not started yet")
+  $("stateSub").textContent = running
+    ? "Runs every 5 minutes on Netlify, 24/7, even when this page is closed."
+    : (started ? "Paused: no new trades. An open trade's stop loss is still watched." : "Press the button to start the bot and the 12-month paper trial.")
+  $("lastCheck").textContent = sinceTick == null ? "The bot hasn't run yet; it runs every 5 minutes."
+    : `Last check ${sinceTick <= 0 ? "just now" : sinceTick + " min ago"}: ${d.health.last_tick_note || ""}`
+  $("health").replaceChildren()
+  if (d.health.last_error) {
+    const w = document.createElement("div"); w.className = "warn"
+    w.textContent = `Last round couldn't reach Binance (${d.health.last_error_at} UTC): ${d.health.last_error}. It retries every 5 minutes.`
+    $("health").appendChild(w)
+  } else if (sinceTick != null && sinceTick > 15) {
+    const w = document.createElement("div"); w.className = "warn"
+    w.textContent = `The bot hasn't checked in for ${sinceTick} minutes (it should every 5). Check the project's Functions logs on Netlify.`
+    $("health").appendChild(w)
+  }
+  const btn = document.createElement("button")
+  if (running) {
+    btn.className = "secondary"; btn.textContent = "Pause"
+    btn.onclick = () => control("pause")
+  } else {
+    btn.className = "primary"; btn.textContent = "▶ Keep it running"
+    btn.onclick = () => control("run")
+  }
+  $("buttons").replaceChildren(btn)
+
+  // KPIs
+  const m = d.market, w = d.wallet
+  $("price").textContent = m ? usd(m.price) : "–"
+  $("priceNote").textContent = m ? `Last daily close ${usd(m.last_close, 0)} · signal ${m.signal}` : (d.market_error || "")
+  $("equity").textContent = usd(w.equity)
+  const pnl = w.equity - w.starting_balance
+  $("equityNote").textContent = `${signed(pnl)} vs ${usd(w.starting_balance, 0)} start · ${w.closed_trades} trades, ${w.wins} won`
+  $("equityNote").className = "note " + (pnl > 0.005 ? "pos" : pnl < -0.005 ? "neg" : "")
+  if (w.position) {
+    $("position").textContent = `${Number(w.position.quantity).toFixed(5)} BTC`
+    $("positionNote").textContent = `Bought ${usd(w.position.entry_price, 0)} on ${w.position.opened_at.slice(0, 10)} · stop ${usd(w.position.stop_loss, 0)}`
+  } else {
+    $("position").textContent = "Cash"
+    $("positionNote").textContent = `${usd(w.cash)} in cash, no open trade`
+  }
+  if (m && w.position) {
+    $("trigger").textContent = "Sell < " + usd(m.exit_below, 0)
+    $("triggerNote").textContent = `if a day closes below the 10-day low, or ${usd(w.position.stop_loss, 0)} stop`
+  } else if (m) {
+    $("trigger").textContent = "Buy > " + usd(m.buy_above, 0)
+    $("triggerNote").textContent = `needs a daily close ${(((m.buy_above / m.price) - 1) * 100).toFixed(1)}% above today's price`
+  }
+
+  // Trial report
+  const r = d.report
+  $("verdict").className = "verdict " + cls(r.verdict)
+  $("verdict").textContent = (r.verdict === "NOT STARTED" ? "Not started. " : r.verdict + ". ") + r.verdict_text +
+    (r.started_at ? ` Trial started ${r.started_at} UTC (day ${Math.floor(r.days)}).` : "")
+  $("criteria").replaceChildren(...r.criteria.map((c) => pillRow(c.label, c.status, c.detail)))
+  $("alarms").replaceChildren(...r.alarms.map((a) => { const x = document.createElement("div"); x.className = "alarm"; x.textContent = a; return x }))
+
+  // Trades, newest first
+  const rows = [...d.trades].reverse().map((t) => cellRow([
+    [t.time], [t.action], [usd(+t.price), "num"], [(+t.quantity).toFixed(6), "num"],
+    [t.pnl_usd === "" ? "" : signed(+t.pnl_usd) + ` (${t.pnl_pct}%)`, "num " + (t.pnl_usd === "" ? "" : +t.pnl_usd >= 0 ? "pos" : "neg")],
+    [usd(+t.balance_after), "num"], [t.reason, "muted"],
+  ]))
+  $("trades").replaceChildren(...(rows.length ? rows : [cellRow([["No trades yet. The first buy needs a daily close above the 20-day high.", "empty", 7]])]))
+  $("updated").textContent = `Page updated ${new Date().toLocaleTimeString()} · refreshes every minute`
+}
+
+async function refresh() {
+  try {
+    const res = await fetch("/api/status", { cache: "no-store" })
+    const d = await res.json()
+    if (!res.ok) throw new Error(d.error || res.status)
+    render(d)
+  } catch (e) {
+    $("stateText").textContent = "Couldn't load the bot's status"
+    $("stateSub").textContent = String(e.message || e)
+  }
+}
+
+async function control(action) {
+  const body = { action }
+  if (action === "pause") {
+    const pw = prompt("Pausing stops new trades and will make the trial fail criterion 2 if a trade is missed.\n\nEnter the control password to pause:")
+    if (pw == null) return
+    body.password = pw
+  }
+  $("buttons").querySelectorAll("button").forEach((b) => (b.disabled = true))
+  try {
+    const res = await fetch("/api/control", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+    const d = await res.json()
+    if (!res.ok) alert(d.error || "Something went wrong")
+  } finally {
+    await refresh()
+  }
+}
+
+refresh()
+setInterval(refresh, 60000)
+</script>
+</body>
+</html>
