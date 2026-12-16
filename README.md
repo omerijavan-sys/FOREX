@@ -59,6 +59,14 @@ Press Ctrl+C to stop.
 python data.py
 ```
 
+**Test the strategy on the last 30 days of real prices:**
+
+```bash
+python backtest.py
+```
+
+It prints the final balance, number of trades, win rate, biggest loss, and a comparison with simply buying and holding BTC. Trades go to `backtest_trades.csv`. To test another candle size, change `INTERVAL` at the top of `backtest.py` (for example `"1m"`, which is what the live bot uses).
+
 ## Trading rules
 
 | Rule | Value |
@@ -79,6 +87,7 @@ python data.py
 | `data.py` | Gets prices from Binance and retries if the internet fails |
 | `strategy.py` | Calculates EMA and RSI, and returns BUY / SELL / HOLD |
 | `trader.py` | The fake wallet: balance, stop loss, take profit and the `trades.csv` log |
+| `backtest.py` | Replays the last 30 days of real prices through the same strategy and trader, then prints the results |
 | `trades.csv` | Your trade history, created on the first trade (open it in Excel or Google Sheets) |
 | `PLAN.md` | The original design plan |
 | `CLAUDE.md` | Project rule: paper trading only |
