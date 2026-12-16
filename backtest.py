@@ -35,7 +35,7 @@ INTERVAL = "1h"                          # Candle size: 1 hour
 DAYS = 30                                # How many days to trade over
 WINDOW = 100                             # How many closing prices the strategy sees each time (same as live)
 TRADES_FILE = "backtest_trades.csv"      # Where backtest trades are written
-INTERVAL_MS = {"1m": 60_000, "5m": 300_000, "15m": 900_000, "1h": 3_600_000, "4h": 14_400_000}
+INTERVAL_MS = {"1m": 60_000, "5m": 300_000, "15m": 900_000, "1h": 3_600_000, "4h": 14_400_000, "1d": 86_400_000}
 
 
 def download_candles():

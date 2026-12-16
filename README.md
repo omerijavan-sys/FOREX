@@ -97,6 +97,7 @@ It prints the final balance, number of trades, win rate, biggest loss, max drawd
 | `trader.py` | The fake wallet: balance, stop loss, take profit and the `trades.csv` log |
 | `backtest.py` | Replays the last 30 days of real prices through the same strategy and trader, then prints the results |
 | `experiments.py` | Compares strategy variations fairly: picks the best on the older half of the period, then scores it on the newer half. Run `python experiments.py 1095` for 3 years |
+| `trend_test.py` | Tests two slow daily trend-following strategies (200-day trend, 20-day breakout) over about 6 years |
 | `trades.csv` | Your trade history, created on the first trade (open it in Excel or Google Sheets) |
 | `PLAN.md` | The original design plan |
 | `CLAUDE.md` | Project rule: paper trading only |
