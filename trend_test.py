@@ -33,6 +33,7 @@ WARMUP = 200        # Days before the test starts, so the 200-day average alread
 FEE = 0.001         # 0.1% per buy and per sell
 RISK = 0.02         # S2: lose at most 2% of the balance if the stop is hit
 START = 1000.0      # Fake starting balance
+DAY_MS = 86_400_000 # One day in milliseconds
 
 
 def year_of(ms):
@@ -60,20 +61,25 @@ def run(candles, strategy, start, end):
     closes = [c["close"] for c in candles]
     cash, qty, cost, stop = START, 0.0, 0.0, None   # Cash, BTC held, money put in, stop price
     pnls, equity, days_in = [], [], 0              # Trade results, daily account value, days holding BTC
+    # Every trade, with the time the live bot would make it (used by trial_report.py)
+    log = []
 
-    def sell(price):
+    def sell(price, when, reason):
         # Close the position, pay the fee, record the result
         nonlocal cash, qty, cost, stop
         cash_back = qty * price * (1 - FEE)
         pnls.append(cash_back - cost)
+        log.append({"action": "SELL", "time": when, "price": price, "reason": reason, "pnl": cash_back - cost})
         cash += cash_back
         qty, cost, stop = 0.0, 0.0, None
 
     for i in range(start, end):
         c = candles[i]
+        # A decision at the daily close happens live just after midnight UTC, when the candle has finished
+        close_time = c["time"] + DAY_MS
         # 1. Stop loss during the day (S2 only); if the day opened below the stop, we get the open price
         if qty and stop and c["low"] <= stop:
-            sell(min(stop, c["open"]))
+            sell(min(stop, c["open"]), c["time"], "STOP_LOSS")
         # 2. Decide at the daily close
         elif strategy == "S1":
             above = closes[i] > sma(closes, 200, i)
@@ -81,7 +87,7 @@ def run(candles, strategy, start, end):
                 # All-in buy
                 cost, qty, cash = cash, cash * (1 - FEE) / closes[i], 0.0
             elif not above and qty:
-                sell(closes[i])
+                sell(closes[i], close_time, "SELL")
         elif strategy == "S2":
             # The exact live strategy code from strategy.py, on the days up to and including today
             window = candles[i - 30: i + 1]
@@ -93,8 +99,9 @@ def run(candles, strategy, start, end):
                 cost, qty = spend, spend * (1 - FEE) / closes[i]
                 cash -= spend
                 stop = closes[i] - stop_distance
+                log.append({"action": "BUY", "time": close_time, "price": closes[i], "reason": "BUY"})
             elif signal == "SELL":
-                sell(closes[i])
+                sell(closes[i], close_time, "SELL")
         elif strategy == "HOLD" and i == start:
             # Buy & hold: buy on the first day, never sell until the end
             cost, qty, cash = cash, cash * (1 - FEE) / closes[i], 0.0
@@ -104,7 +111,7 @@ def run(candles, strategy, start, end):
 
     # Sell anything still held at the end so the result is complete
     if qty:
-        sell(closes[end - 1])
+        sell(closes[end - 1], candles[end - 1]["time"] + DAY_MS, "END")
         equity[-1] = cash
 
     # Max drawdown: biggest fall of the account value from a previous high
@@ -116,7 +123,7 @@ def run(candles, strategy, start, end):
     wins = sum(1 for p in pnls if p > 0)
     return {"final": cash, "ret": (cash / START - 1) * 100, "trades": len(pnls),
             "win": wins / len(pnls) * 100 if pnls else 0, "dd": max_dd * 100,
-            "in_mkt": days_in / (end - start) * 100}
+            "in_mkt": days_in / (end - start) * 100, "log": log}
 
 
 def cell(r, with_trades=True):

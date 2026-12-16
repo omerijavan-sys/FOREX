@@ -62,6 +62,14 @@ Press Ctrl+C to stop.
 python data.py
 ```
 
+**Check the paper trial against its pass criteria** (run it from the same folder as the bot, every month or so):
+
+```bash
+python trial_report.py
+```
+
+It shows each criterion from `TRIAL.md` as PASS, NOT YET or FAIL, replays the backtest over your exact trial dates to check that the bot matches it trade by trade, and gives a verdict: IN PROGRESS, PASSED, can no longer pass, or STOP AND INVESTIGATE.
+
 **Test the live strategy on about 6 years of real daily prices:**
 
 ```bash
@@ -110,6 +118,7 @@ It prints the final balance, number of trades, win rate, biggest loss, max drawd
 | `trend_test.py` | Tests the live 20-day breakout (same code) and a 200-day trend rule over about 6 years |
 | `trades.csv` | Your trade history, created on the first trade (open it in Excel or Google Sheets) |
 | `state.json` | The bot's saved wallet, so restarts continue where they left off (created automatically) |
+| `trial_report.py` | Checks the trial against every criterion in `TRIAL.md` and gives a verdict |
 | `TRIAL.md` | **The paper trial's pass criteria**, fixed before the trial started: what counts as "proven" |
 | `PLAN.md` | The original design plan |
 | `CLAUDE.md` | Project rule: paper trading only |

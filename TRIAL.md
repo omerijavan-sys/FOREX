@@ -11,6 +11,10 @@ The backtest (`trend_test.py`, Dec 2020 to Dec 2026) is the evidence that the st
 
 At about 6 trades a year, a few months can't prove profitability. Luck dominates small samples, which is why the minimum length below is a full year.
 
+## Checking progress
+
+Run `python trial_report.py` from the bot's folder. It checks every criterion below, including criterion 2 (it replays the backtest over the exact trial dates), and gives a verdict. Its limits are copied from this file; if this file is ever changed (see below), the script must be updated to match.
+
 ## The trial clock
 
 - **Start:** the first time `python main.py` creates `state.json`. The date is saved there as `started_at`.
