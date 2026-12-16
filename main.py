@@ -1,6 +1,9 @@
 """
 main.py - starts the bot and runs it every 60 seconds.
 
+Every 60 seconds it checks the LIVE price for stop loss / take profit.
+Strategy signals use finished 1-hour candles, so it acts on a signal at most once per hour.
+
 PAPER TRADING ONLY: fake money, real prices. No real orders are ever sent.
 
 Run it with:
@@ -11,11 +14,14 @@ Stop it with Ctrl+C.
 import time                              # For pausing between rounds
 from datetime import datetime, timezone  # For the time shown on each line
 
-from data import get_closing_prices      # Gets the last 100 BTC/USDT closing prices
+from data import get_closed_candles, get_current_price, INTERVAL  # Finished candles + live price
 from strategy import get_signal, rsi     # Decides BUY / SELL / HOLD, and calculates RSI
 from trader import PaperTrader           # The fake wallet that "trades"
 
-LOOP_SECONDS = 60   # How often the bot checks the market
+LOOP_SECONDS = 60   # How often the bot checks the live price (for stop loss / take profit)
+
+# The start time of the last candle we acted on (None until the first round)
+last_acted_candle = None
 
 
 def print_banner(trader):
@@ -31,41 +37,56 @@ def print_banner(trader):
     # Bottom of the banner
     print(line)
     # Starting balance and how often we check
-    print(f"Starting balance: ${trader.balance:,.2f} | checking every {LOOP_SECONDS}s")
+    print(f"Starting balance: ${trader.balance:,.2f} | {INTERVAL} candles | price check every {LOOP_SECONDS}s")
     # How to stop
     print("Press Ctrl+C to stop.\n")
 
 
 def run_once(trader):
-    """One round: get prices, get a signal, trade if needed, print a status line.
+    """One round: get prices, protect any open trade, act on a NEW candle's signal, print a status line.
 
     Returns the price it used (or None if there were no prices).
     """
-    # 1. Get prices (data.py keeps retrying by itself if the internet is down)
-    prices = get_closing_prices()
+    # We remember which candle we last acted on across rounds, so we use the file-wide variable
+    global last_acted_candle
+
+    # 1. Get the last 100 finished 1-hour candles (data.py keeps retrying if the internet is down)
+    candles = get_closed_candles()
     # If we somehow got nothing, skip this round
-    if not prices:
+    if not candles:
         print("[main] No prices this round, skipping.")
         return None
-    # The newest closed 1-minute price is the price we "trade" at
-    price = prices[-1]
+    # The strategy only needs the closing prices
+    prices = [candle["close"] for candle in candles]
+    # The start time of the newest finished candle: tells us when a new candle has arrived
+    newest_candle = candles[-1]["time"]
 
-    # Safety first: if a trade is open, check stop loss / take profit before anything else
+    # The live price right now; if it's unavailable, fall back to the last finished close
+    price = get_current_price() or prices[-1]
+
+    # Safety first: check the open trade's stop loss / take profit against the LIVE price, every round
     exit_reason = trader.check_exits(price)
 
-    # 2. Ask the strategy what to do
+    # 2. Ask the strategy what to do (it only changes when a new hourly candle finishes)
     signal = get_signal(prices)
 
-    # 3. Act on the signal (only if it makes sense right now)
-    if exit_reason:
-        # We just closed at stop loss / take profit; don't jump straight back in this same round
-        pass
-    elif signal == "BUY" and not trader.is_holding():
-        # Open a paper trade, noting the RSI as the reason
-        trader.buy(price, f"EMA9 crossed above EMA21, RSI {rsi(prices):.1f}")
-    elif signal == "SELL" and trader.is_holding():
-        # Close the paper trade
-        trader.sell(price, f"SELL signal, RSI {rsi(prices):.1f}")
+    # Is this a candle we haven't acted on yet? (A signal stays the same for a whole hour,
+    # so without this the bot could buy again right after a stop loss in the same hour.)
+    new_candle = newest_candle != last_acted_candle
+
+    # 3. Act on the signal, at most once per candle
+    if new_candle:
+        # Mark this candle as handled, whatever we decide below
+        last_acted_candle = newest_candle
+        if exit_reason:
+            # We just closed at stop loss / take profit; don't jump straight back in
+            pass
+        elif signal == "BUY" and not trader.is_holding():
+            # Open a paper trade at the live price, noting the RSI as the reason
+            trader.buy(price, f"EMA9 crossed above EMA21, RSI {rsi(prices):.1f}")
+        elif signal == "SELL" and trader.is_holding():
+            # Close the paper trade at the live price
+            trader.sell(price, f"SELL signal, RSI {rsi(prices):.1f}")
 
     # 4. Print a one-line status
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")  # Current time

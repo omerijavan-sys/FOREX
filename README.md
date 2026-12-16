@@ -3,10 +3,12 @@
 > **PAPER MODE ONLY.** Fake money, real prices. This bot never places a real order and needs no API key.
 
 Every 60 seconds the bot:
-1. Gets the last 100 one-minute BTC/USDT closing prices from Binance's public API.
-2. Checks an **EMA 9 / EMA 21 crossover + RSI 14** strategy.
-3. Makes a pretend trade with a **$1,000 fake balance** if there's a signal.
+1. Gets the live BTC/USDT price and the last 100 **1-hour** candles from Binance's public API.
+2. Checks the open trade's stop loss and take profit against the **live** price.
+3. When a new hourly candle has finished, checks an **EMA 9 / EMA 21 crossover + RSI 14** strategy, and makes a pretend trade with a **$1,000 fake balance** if there's a signal. It acts at most once per candle.
 4. Prints a status line and saves every trade to `trades.csv`.
+
+Why 1-hour candles? The backtest showed the same strategy on 1-minute candles lost about 88% in 30 days, mostly to fees from more than 1,000 trades.
 
 ## How to run it
 
@@ -45,7 +47,7 @@ You'll see something like:
             PRIME TRADER - PAPER MODE
      Fake money, real prices. No real orders.
 ==================================================
-Starting balance: $1,000.00 | checking every 60s
+Starting balance: $1,000.00 | 1h candles | price check every 60s
 Press Ctrl+C to stop.
 
 2026-12-16 14:05:00 UTC | BTC $97,250.10 | RSI  52.3 | HOLD | balance $1,000.00 | no position
@@ -65,7 +67,7 @@ python data.py
 python backtest.py
 ```
 
-It prints the final balance, number of trades, win rate, biggest loss, and a comparison with simply buying and holding BTC. Trades go to `backtest_trades.csv`. To test another candle size, change `INTERVAL` at the top of `backtest.py` (for example `"1m"`, which is what the live bot uses).
+It prints the final balance, number of trades, win rate, biggest loss, and a comparison with simply buying and holding BTC. Trades go to `backtest_trades.csv`. To test another candle size, change `INTERVAL` at the top of `backtest.py` (for example `"4h"`; the live bot uses `"1h"`).
 
 ## Trading rules
 
@@ -84,7 +86,7 @@ It prints the final balance, number of trades, win rate, biggest loss, and a com
 | File | What it does |
 |------|--------------|
 | `main.py` | Starts the bot, runs the 60-second loop and handles Ctrl+C |
-| `data.py` | Gets prices from Binance and retries if the internet fails |
+| `data.py` | Gets hourly candles and the live price from Binance, and retries if the internet fails |
 | `strategy.py` | Calculates EMA and RSI, and returns BUY / SELL / HOLD |
 | `trader.py` | The fake wallet: balance, stop loss, take profit and the `trades.csv` log |
 | `backtest.py` | Replays the last 30 days of real prices through the same strategy and trader, then prints the results |
@@ -102,7 +104,8 @@ It prints the final balance, number of trades, win rate, biggest loss, and a com
 
 ## Good to know
 
-- The bot trades at the **last finished 1-minute candle's** closing price, so the price can be up to about a minute old.
+- Signals come from **finished** 1-hour candles, so a new signal can appear at most once an hour. Expect hours or days between trades.
+- Stop loss and take profit are checked against the live price every 60 seconds. In a very fast crash, the price can fall past the stop between two checks, so a loss can be bigger than 1.5%.
 - If you stop the bot while a trade is open, that trade is **forgotten**; it isn't saved for next time. The summary shows it so you know.
 - `trades.csv` keeps growing across runs. Delete it to start a fresh history.
 - **No real money** until the paper results prove the strategy works over a long period. See `CLAUDE.md`.

@@ -5,8 +5,10 @@ PAPER TRADING ONLY: this file only READS prices. It never places orders,
 and it needs no API key.
 
 How to use it:
-    from data import get_closing_prices
-    prices = get_closing_prices()   # list of the last 100 closing prices, oldest first
+    from data import get_closed_candles, get_closing_prices, get_current_price
+    candles = get_closed_candles()   # last 100 finished 1-hour candles: [{"time": ..., "close": ...}, ...]
+    prices = get_closing_prices()    # just their closing prices, oldest first
+    price = get_current_price()      # the live BTC price right now
 
 Run it directly to test it:
     python data.py
@@ -18,31 +20,17 @@ import requests    # Lets us call websites/APIs over the internet (pip install r
 # --- Settings (these will move to config.py later) ---
 BASE_URL = "https://api.binance.com"       # Main Binance API: tried first
 FALLBACK_URL = "https://api.binance.us"    # Binance US: used automatically if the main one blocks your country (451)
-SYMBOL = "BTCUSDT"                     # The pair we trade: Bitcoin priced in USDT
-INTERVAL = "1m"                        # Candle size: 1 minute
-NUM_PRICES = 100                       # How many closing prices we want back
-RETRY_SECONDS = 5                      # How long to wait before trying again after an error
-TIMEOUT_SECONDS = 10                   # Give up on a single request if Binance doesn't answer in time
+SYMBOL = "BTCUSDT"                         # The pair we trade: Bitcoin priced in USDT
+INTERVAL = "1h"                            # Candle size: 1 hour (1-minute lost money in the backtest)
+NUM_PRICES = 100                           # How many closing prices we want back
+RETRY_SECONDS = 5                          # How long to wait before trying again after an error
+TIMEOUT_SECONDS = 10                       # Give up on a single request if Binance doesn't answer in time
 
 
-def fetch_candles():
-    """Ask Binance for recent candles once. Raises an error if anything goes wrong."""
-    # The web address for Binance's candle ("kline") data
-    url = BASE_URL + "/api/v3/klines"
-    # Ask for one extra candle, because the newest one is still forming and we throw it away
-    params = {"symbol": SYMBOL, "interval": INTERVAL, "limit": NUM_PRICES + 1}
-    # Send the request and wait for the answer (but not longer than the timeout)
-    response = requests.get(url, params=params, timeout=TIMEOUT_SECONDS)
-    # If Binance answered with an error code (like 451 blocked, 429 too many requests), raise an error
-    response.raise_for_status()
-    # Turn the answer (JSON text) into a Python list of candles
-    return response.json()
+def request_binance(path, params, max_retries=None):
+    """Call a Binance address and return its answer, retrying on errors.
 
-
-def get_closing_prices(max_retries=None):
-    """Return the last 100 CLOSED 1-minute closing prices as a list of floats, oldest first.
-
-    If something fails, it prints why, waits 5 seconds and tries again.
+    Returns the answer (already turned into Python lists/dicts), or None if we gave up.
     max_retries=None means keep trying forever; a number means give up after that many tries.
     If the main Binance API blocks your country, it switches to Binance US by itself.
     """
@@ -55,14 +43,12 @@ def get_closing_prices(max_retries=None):
         # One more try
         attempt += 1
         try:
-            # Ask Binance for the candles
-            candles = fetch_candles()
-            # The newest candle hasn't finished yet, so drop it (its price is still changing)
-            closed_candles = candles[:-1]
-            # Each candle is a list; position 4 is the closing price, sent as text, so turn it into a number
-            prices = [float(candle[4]) for candle in closed_candles]
-            # Keep only the last 100, just in case Binance sent more
-            return prices[-NUM_PRICES:]
+            # Send the request and wait for the answer (but not longer than the timeout)
+            response = requests.get(BASE_URL + path, params=params, timeout=TIMEOUT_SECONDS)
+            # If Binance answered with an error code (like 451 blocked, 429 too many requests), raise an error
+            response.raise_for_status()
+            # Turn the answer (JSON text) into Python lists/dicts and hand it back
+            return response.json()
 
         except requests.exceptions.ConnectionError:
             # No internet, or Binance can't be reached at all
@@ -91,19 +77,68 @@ def get_closing_prices(max_retries=None):
             # Any other error code
             else:
                 print(f"[data] Binance returned an error: HTTP {code} (attempt {attempt}).")
-        except (ValueError, IndexError, TypeError, KeyError):
-            # The answer wasn't in the shape we expected (broken or unexpected data)
+        except ValueError:
+            # The answer wasn't valid JSON (broken data)
             print(f"[data] Got unexpected data from Binance (attempt {attempt}).")
 
         # If we have a limit and we've reached it, stop trying
         if max_retries is not None and attempt >= max_retries:
-            # Return an empty list so the caller knows we got nothing (strategy.py will say HOLD)
+            # Tell the caller we got nothing
             print("[data] Giving up for now.")
-            return []
+            return None
         # Tell the user we're about to wait
         print(f"[data] Retrying in {RETRY_SECONDS} seconds...")
         # Pause before the next try, so we don't hammer Binance
         time.sleep(RETRY_SECONDS)
+
+
+def get_closed_candles(max_retries=None):
+    """Return the last 100 FINISHED candles, oldest first, as [{"time": ..., "close": ...}, ...].
+
+    "time" is when the candle started, in Binance's milliseconds. Returns [] if we gave up.
+    """
+    # Ask for one extra candle, because the newest one is still forming and we throw it away
+    params = {"symbol": SYMBOL, "interval": INTERVAL, "limit": NUM_PRICES + 1}
+    # Keep asking until the answer looks right (or we give up)
+    while True:
+        # Ask Binance for the candles
+        candles = request_binance("/api/v3/klines", params, max_retries)
+        # Gave up: return an empty list (strategy.py will say HOLD)
+        if candles is None:
+            return []
+        try:
+            # Drop the newest candle (its price is still changing), then keep the start time
+            # (position 0) and the closing price (position 4, sent as text, so turn it into a number)
+            return [{"time": c[0], "close": float(c[4])} for c in candles[:-1]][-NUM_PRICES:]
+        except (TypeError, KeyError, IndexError, ValueError):
+            # The answer wasn't a list of candles; report it and try again after a pause
+            print(f"[data] Got unexpected candle data from Binance. Retrying in {RETRY_SECONDS} seconds...")
+            # If we're only allowed limited tries, don't loop forever on bad data
+            if max_retries is not None:
+                return []
+            # Pause before the next try
+            time.sleep(RETRY_SECONDS)
+
+
+def get_closing_prices(max_retries=None):
+    """Return the last 100 finished closing prices as a list of floats, oldest first ([] if we gave up)."""
+    # Take just the closing price from each finished candle
+    return [candle["close"] for candle in get_closed_candles(max_retries)]
+
+
+def get_current_price(max_retries=3):
+    """Return the live BTC price right now, or None if Binance can't be reached.
+
+    This is used for stop loss / take profit, which must react within a minute, not once an hour.
+    """
+    # Ask Binance for the latest traded price
+    answer = request_binance("/api/v3/ticker/price", {"symbol": SYMBOL}, max_retries)
+    try:
+        # The answer looks like {"symbol": "BTCUSDT", "price": "97250.10"}; turn the price into a number
+        return float(answer["price"])
+    except (TypeError, KeyError, ValueError):
+        # Gave up, or the answer had an unexpected shape
+        return None
 
 
 # This part only runs when you start the file directly: python data.py
@@ -112,7 +147,9 @@ if __name__ == "__main__":
     print(f"Fetching the last {NUM_PRICES} {INTERVAL} closing prices for {SYMBOL}...")
     # Get the prices (keeps retrying if the internet is down; press Ctrl+C to stop)
     prices = get_closing_prices()
-    # Show how many we received
-    print(f"Got {len(prices)} prices.")
-    # The last item in the list is the newest closed price
-    print(f"Latest BTC/USDT price: ${prices[-1]:,.2f}")
+    # Show how many we received, and the last finished candle's close
+    print(f"Got {len(prices)} prices. Last finished {INTERVAL} close: ${prices[-1]:,.2f}")
+    # Show the live price
+    live = get_current_price()
+    # It may be None if Binance stopped answering
+    print(f"Live BTC/USDT price: ${live:,.2f}" if live else "Live price unavailable right now.")
