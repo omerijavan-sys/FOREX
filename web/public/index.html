@@ -60,6 +60,7 @@
   footer { color: var(--muted); font-size: 13px; margin-top: 8px; }
   a { color: var(--blue); }
   .scroll { overflow-x: auto; }
+  .btnlink { font-weight: 650; font-size: 14px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); text-decoration: none; }
   .ind { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 12px; }
   .ind .label { color: var(--muted); font-size: 13px; }
   .ind .value { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -76,7 +77,10 @@
 <main>
   <header>
     <h1>Prime Trader</h1>
-    <span class="badge">PAPER MODE · fake money, real prices, no real orders</span>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <a class="btnlink" href="/backtest.html">Backtest last 30 days →</a>
+      <span class="badge">PAPER MODE · fake money, real prices, no real orders</span>
+    </div>
   </header>
 
   <section class="card control" id="control">

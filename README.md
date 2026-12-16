@@ -42,7 +42,9 @@ The online bot runs on Netlify, so it keeps going when your computer is off. It'
 - **"Keep it running"** starts the bot. Anyone with the link can press it. **"Pause"** asks for a password, so a stranger can't stop your trial. The password is the `CONTROL_PASSWORD` environment variable in Netlify (Project configuration → Environment variables). To change it, edit it there, then redeploy.
 - While paused, the bot still sells at the stop or target. It just doesn't open new trades.
 
-**Backtest:** the trial report replays the bot's own code over the trial dates to check the live trades. To backtest the past yourself (Node 22 or newer), run this from `web/`:
+**Backtest page:** the dashboard's **"Backtest last 30 days"** button opens https://prime-trader-paper.netlify.app/backtest. Press **Run backtest** and it runs the live rules over the last 30 days of Binance 15-minute candles, starting from $1,000. It shows the final balance, total trades, win rate, best and worst trade, and the last 10 trades, and says plainly whether the strategy lost money. It uses the live bot's own code (`web/src/backtest.mts` calls the same `runTick`), and it never touches the live wallet.
+
+The trial report also replays that code over the trial dates to check the live trades. To backtest from the command line (Node 22 or newer), run this from `web/`:
 
 ```bash
 npm install

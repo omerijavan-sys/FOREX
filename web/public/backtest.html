@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prime Trader · Backtest</title>
+<meta name="robots" content="noindex">
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #14171c; --muted: #5d6673; --line: #e3e6eb;
+    --green: #127a3f; --green-bg: #e6f4ec; --red: #b3261e; --red-bg: #fbeae9;
+    --amber: #8a5a00; --amber-bg: #fdf3dc; --blue: #1f5fbf; --grey-bg: #eef0f3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1216; --card: #171b21; --ink: #e8ebef; --muted: #98a2ae; --line: #2a3039;
+      --green: #4cc38a; --green-bg: #12291e; --red: #ff8a80; --red-bg: #321715;
+      --amber: #f0b54a; --amber-bg: #2e2412; --blue: #7aa7ff; --grey-bg: #222831; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: 15px; margin: 0 0 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .badge { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--amber-bg); color: var(--amber); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+  .run { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center; }
+  @media (max-width: 640px) { .run { grid-template-columns: 1fr; } }
+  button { font: inherit; font-weight: 650; border-radius: 10px; padding: 14px 26px; cursor: pointer; border: 1px solid transparent;
+    background: var(--blue); color: #fff; font-size: 17px; }
+  button:disabled { opacity: .6; cursor: default; }
+  .verdict { padding: 14px 16px; border-radius: 10px; margin-bottom: 16px; }
+  .verdict b { display: block; font-size: 18px; margin-bottom: 4px; }
+  .LOST_MONEY { background: var(--red-bg); color: var(--red); }
+  .MADE_MONEY { background: var(--green-bg); color: var(--green); }
+  .BROKE_EVEN { background: var(--grey-bg); color: var(--muted); }
+  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 16px; }
+  @media (max-width: 860px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .kpi .label { color: var(--muted); font-size: 13px; }
+  .kpi .value { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .kpi .note { color: var(--muted); font-size: 13px; }
+  .pos { color: var(--green); } .neg { color: var(--red); }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  td.num, th.num { text-align: right; }
+  #list td { white-space: nowrap; }
+  .muted { color: var(--muted); }
+  .scroll { overflow-x: auto; }
+  .error { background: var(--red-bg); color: var(--red); padding: 12px 14px; border-radius: 10px; }
+  a { color: var(--blue); }
+  footer { color: var(--muted); font-size: 13px; margin-top: 8px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1><a href="/" style="color:inherit;text-decoration:none">Prime Trader</a> · Backtest</h1>
+    <span class="badge">PAPER MODE · simulation on real past prices, no real orders</span>
+  </header>
+  <p><a href="/">← Back to the live dashboard</a></p>
+
+  <section class="card run">
+    <div>
+      <div style="font-weight:700;font-size:18px">Last 30 days, exact live rules</div>
+      <div class="muted">
+        EMA 9/21 crossover + RSI 40–65 on BTC/USDT 15-minute candles from Binance. $1,000 paper balance,
+        −1.5% stop loss, +3% take profit, 0.1% fees. It runs the live bot's own code on past prices,
+        checking every 5 minutes like the live bot. Takes a few seconds.
+      </div>
+    </div>
+    <div><button id="run">▶ Run backtest</button></div>
+  </section>
+
+  <div id="error" class="error" hidden></div>
+
+  <section id="results" hidden>
+    <div class="verdict" id="verdict"></div>
+
+    <div class="kpis">
+      <div class="kpi"><div class="label">Final balance</div><div class="value" id="final">–</div><div class="note" id="finalNote"></div></div>
+      <div class="kpi"><div class="label">Total trades</div><div class="value" id="trades">–</div><div class="note" id="tradesNote"></div></div>
+      <div class="kpi"><div class="label">Win rate</div><div class="value" id="winrate">–</div><div class="note" id="winNote"></div></div>
+      <div class="kpi"><div class="label">Best trade</div><div class="value" id="best">–</div><div class="note" id="bestNote"></div></div>
+      <div class="kpi"><div class="label">Worst trade</div><div class="value" id="worst">–</div><div class="note" id="worstNote"></div></div>
+    </div>
+
+    <section class="card">
+      <h2>Last 10 trades</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>Bought (UTC)</th><th class="num">Buy price</th><th>Sold (UTC)</th><th class="num">Sell price</th><th>Exit</th><th class="num">P&amp;L</th><th class="num">Balance after</th></tr></thead>
+        <tbody id="list"></tbody>
+      </table></div>
+      <footer id="extra"></footer>
+    </section>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id)
+const usd = (n) => "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const signedUsd = (n) => (n >= 0 ? "+" : "−") + usd(Math.abs(n))
+const pct = (n, d = 1) => (n >= 0 ? "+" : "−") + Math.abs(n).toFixed(d) + "%"
+const EXIT = { TAKE_PROFIT: "Take profit", STOP_LOSS: "Stop loss", EMA_CROSS_DOWN: "EMA cross down" }
+
+function tradeNote(t) {
+  return t ? `${pct(t.pnl_pct, 2)} · ${EXIT[t.exit]} · bought ${t.bought_at.slice(5, 16)}` : "no trades"
+}
+
+function render(r) {
+  $("verdict").className = "verdict " + r.verdict.replace(/ /g, "_")
+  $("verdict").replaceChildren()
+  const head = document.createElement("b"); head.textContent = `${r.verdict} (${pct(r.return_pct)})`
+  const body = document.createElement("span"); body.textContent = r.summary
+  $("verdict").append(head, body)
+
+  $("final").textContent = usd(r.final_balance)
+  $("final").className = "value " + (r.return_pct < -0.05 ? "neg" : r.return_pct > 0.05 ? "pos" : "")
+  $("finalNote").textContent = `from ${usd(r.starting_balance)} · ${pct(r.return_pct)}`
+  $("trades").textContent = r.total_trades
+  $("tradesNote").textContent = `${(r.total_trades / r.days).toFixed(1)} a day · ${r.exits.take_profit} target, ${r.exits.stop_loss} stop, ${r.exits.ema_cross_down} EMA exit`
+  $("winrate").textContent = r.win_rate_pct.toFixed(0) + "%"
+  $("winNote").textContent = `${r.wins} won, ${r.total_trades - r.wins} lost`
+  $("best").textContent = r.best_trade ? signedUsd(r.best_trade.pnl_usd) : "–"
+  $("best").className = "value " + (r.best_trade && r.best_trade.pnl_usd > 0 ? "pos" : "neg")
+  $("bestNote").textContent = tradeNote(r.best_trade)
+  $("worst").textContent = r.worst_trade ? signedUsd(r.worst_trade.pnl_usd) : "–"
+  $("worst").className = "value " + (r.worst_trade && r.worst_trade.pnl_usd < 0 ? "neg" : "pos")
+  $("worstNote").textContent = tradeNote(r.worst_trade)
+
+  const rows = r.last_trades.map((t) => {
+    const tr = document.createElement("tr")
+    const cells = [
+      [t.bought_at.slice(0, 16)], [usd(t.buy_price), "num"], [t.sold_at.slice(0, 16)], [usd(t.sell_price), "num"],
+      [EXIT[t.exit], "muted"], [`${signedUsd(t.pnl_usd)} (${pct(t.pnl_pct, 2)})`, "num " + (t.pnl_usd >= 0 ? "pos" : "neg")],
+      [usd(t.balance_after), "num"],
+    ]
+    for (const [text, cls] of cells) { const td = document.createElement("td"); td.textContent = text; if (cls) td.className = cls; tr.appendChild(td) }
+    return tr
+  })
+  if (!rows.length) {
+    const tr = document.createElement("tr"), td = document.createElement("td")
+    td.colSpan = 7; td.className = "muted"; td.textContent = "No trades in this period."; tr.appendChild(td); rows.push(tr)
+  }
+  $("list").replaceChildren(...rows)
+  $("extra").textContent =
+    `Period ${r.from} to ${r.to} UTC. Fees paid ${usd(r.fees_usd)}. BTC itself ${pct(r.btc_change_pct)}. ` +
+    `Worst drop ${r.max_drawdown_pct.toFixed(1)}%. P&L % is of the money in that trade; a stop or target can fill past its level ` +
+    `when the price moves between 5-minute checks.` +
+    (r.open_trade ? ` One trade (bought ${r.open_trade.bought_at.slice(0, 16)} at ${usd(r.open_trade.buy_price)}) was still open at the end and is counted at the last price.` : "")
+  $("results").hidden = false
+}
+
+$("run").onclick = async () => {
+  const btn = $("run")
+  btn.disabled = true; btn.textContent = "Running… (downloading ~11,600 candles)"
+  $("error").hidden = true
+  try {
+    const res = await fetch("/api/backtest?days=30", { cache: "no-store" })
+    const d = await res.json()
+    if (!res.ok) throw new Error(d.error || res.status)
+    render(d)
+  } catch (e) {
+    $("error").textContent = "Couldn't run the backtest: " + (e.message || e) + ". Try again in a minute."
+    $("error").hidden = false
+  } finally {
+    btn.disabled = false; btn.textContent = "▶ Run again"
+  }
+}
+</script>
+</body>
+</html>
