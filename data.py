@@ -16,7 +16,8 @@ import time        # Lets us pause for 5 seconds before retrying
 import requests    # Lets us call websites/APIs over the internet (pip install requests)
 
 # --- Settings (these will move to config.py later) ---
-BASE_URL = "https://api.binance.com"   # If Binance is blocked where you live (e.g. US), try "https://api.binance.us"
+BASE_URL = "https://api.binance.com"       # Main Binance API: tried first
+FALLBACK_URL = "https://api.binance.us"    # Binance US: used automatically if the main one blocks your country (451)
 SYMBOL = "BTCUSDT"                     # The pair we trade: Bitcoin priced in USDT
 INTERVAL = "1m"                        # Candle size: 1 minute
 NUM_PRICES = 100                       # How many closing prices we want back
@@ -43,7 +44,10 @@ def get_closing_prices(max_retries=None):
 
     If something fails, it prints why, waits 5 seconds and tries again.
     max_retries=None means keep trying forever; a number means give up after that many tries.
+    If the main Binance API blocks your country, it switches to Binance US by itself.
     """
+    # We may switch BASE_URL to Binance US below, so tell Python we mean the file-wide setting
+    global BASE_URL
     # Count how many times we've tried
     attempt = 0
     # Keep looping until we succeed (or run out of retries)
@@ -69,10 +73,18 @@ def get_closing_prices(max_retries=None):
         except requests.exceptions.HTTPError as error:
             # Binance answered, but with an error code; get the code number
             code = error.response.status_code
-            # 451 means Binance blocks your country
-            if code == 451:
-                print("[data] Binance blocked this request (451): it's not available in your country. "
-                      "Try BASE_URL = 'https://api.binance.us' in data.py.")
+            # 451 means Binance blocks your country; if we haven't tried Binance US yet, switch to it
+            if code == 451 and BASE_URL != FALLBACK_URL:
+                # Explain what's happening
+                print(f"[data] {BASE_URL} is blocked in your country (451). Switching to {FALLBACK_URL}.")
+                # Use Binance US from now on (for the rest of this run)
+                BASE_URL = FALLBACK_URL
+                # Try again straight away: no need to wait, it's a different server
+                continue
+            # 451 again, even on Binance US: nothing more we can switch to
+            elif code == 451:
+                print("[data] Both Binance and Binance US block your country (451). "
+                      "The bot needs a different price source to run here.")
             # 429 or 418 means we asked too often
             elif code in (418, 429):
                 print(f"[data] Too many requests to Binance ({code}). Slowing down.")

@@ -85,7 +85,8 @@ python data.py
 
 ## Troubleshooting
 
-- **`Binance blocked this request (451)`**: Binance isn't available in your country (for example, the US). Open `data.py` and change `BASE_URL` to `"https://api.binance.us"`.
+- **`... is blocked in your country (451). Switching to https://api.binance.us`**: this is normal and needs no action. The main Binance API isn't available in some countries (for example, the US), so the bot switches to Binance US by itself. Prices there can differ slightly from the main Binance site.
+- **`Both Binance and Binance US block your country (451)`**: neither API is available where you are, so the bot needs a different price source.
 - **`No connection to Binance`**: check your internet. The bot keeps retrying every 5 seconds by itself.
 - **`ModuleNotFoundError: No module named 'requests'`**: run `pip install -r requirements.txt`.
 - **No trades for a long time**: that's normal. Crossovers with RSI in the 40–65 range don't happen often.
