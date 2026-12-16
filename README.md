@@ -50,6 +50,8 @@ The online bot runs on Netlify, so it keeps going when your computer is off. It'
 
 **V4 entry test (not live):** `web/src/v4/`. It compares three entries with identical exits: −2% stop, trailing from +3.5%, 1% trail, 25% position, 4-hour cooldown, and only above EMA 200 on 1-hour candles. The entries are A) EMA 9/21 cross + RSI 45–65, B) 20-hour breakout + RSI < 70, and C) RSI pullback below 35, then back above 40. To run it, use `node scripts/compare_v4.mts` from `web/`.
 
+**Bull vs bear test:** `node scripts/compare_periods.mts` (from `web/`) runs V2, V3 and V4 A/B/C on the 2023–2024 bull run (BTC +466%) and on the last 365 days. It downloads about 210,000 five-minute candles in 1,000-candle pages and reports any gaps in the data.
+
 The trial report also replays that code over the trial dates to check the live trades. To backtest from the command line (Node 22 or newer), run this from `web/`:
 
 ```bash
