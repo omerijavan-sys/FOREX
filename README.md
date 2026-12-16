@@ -1,0 +1,98 @@
+# Prime Trader: BTC/USDT paper trading bot
+
+> **PAPER MODE ONLY.** Fake money, real prices. This bot never places a real order and needs no API key.
+
+Every 60 seconds the bot:
+1. Gets the last 100 one-minute BTC/USDT closing prices from Binance's public API.
+2. Checks an **EMA 9 / EMA 21 crossover + RSI 14** strategy.
+3. Makes a pretend trade with a **$1,000 fake balance** if there's a signal.
+4. Prints a status line and saves every trade to `trades.csv`.
+
+## How to run it
+
+You need **Python 3.9 or newer**. Check with:
+
+```bash
+python --version
+```
+
+**1. Download the code** (or use GitHub's green "Code → Download ZIP" button):
+
+```bash
+git clone https://github.com/omerijavan-sys/FOREX.git
+```
+
+```bash
+cd FOREX
+```
+
+**2. Install the one library it needs:**
+
+```bash
+pip install -r requirements.txt
+```
+
+**3. Start the bot:**
+
+```bash
+python main.py
+```
+
+You'll see something like:
+
+```
+==================================================
+            PRIME TRADER - PAPER MODE
+     Fake money, real prices. No real orders.
+==================================================
+Starting balance: $1,000.00 | checking every 60s
+Press Ctrl+C to stop.
+
+2026-12-16 14:05:00 UTC | BTC $97,250.10 | RSI  52.3 | HOLD | balance $1,000.00 | no position
+```
+
+**4. Stop it** with **Ctrl+C**. It prints a summary of the session: trades, wins, losses and total profit or loss.
+
+**Check just the price connection:**
+
+```bash
+python data.py
+```
+
+## Trading rules
+
+| Rule | Value |
+|------|-------|
+| Buy | EMA 9 crosses **above** EMA 21 **and** RSI is between 40 and 65 |
+| Sell | RSI **above 70**, **or** EMA 9 crosses **below** EMA 21 |
+| Stop loss | −1.5% from the buy price (automatic) |
+| Take profit | +3% from the buy price (automatic) |
+| Risk per trade | at most 2% of the balance |
+| Positions | one at a time, buy then sell (no shorting) |
+| Fees | 0.1% per buy and per sell, like Binance |
+
+## The files
+
+| File | What it does |
+|------|--------------|
+| `main.py` | Starts the bot, runs the 60-second loop and handles Ctrl+C |
+| `data.py` | Gets prices from Binance and retries if the internet fails |
+| `strategy.py` | Calculates EMA and RSI, and returns BUY / SELL / HOLD |
+| `trader.py` | The fake wallet: balance, stop loss, take profit and the `trades.csv` log |
+| `trades.csv` | Your trade history, created on the first trade (open it in Excel or Google Sheets) |
+| `PLAN.md` | The original design plan |
+| `CLAUDE.md` | Project rule: paper trading only |
+
+## Troubleshooting
+
+- **`Binance blocked this request (451)`**: Binance isn't available in your country (for example, the US). Open `data.py` and change `BASE_URL` to `"https://api.binance.us"`.
+- **`No connection to Binance`**: check your internet. The bot keeps retrying every 5 seconds by itself.
+- **`ModuleNotFoundError: No module named 'requests'`**: run `pip install -r requirements.txt`.
+- **No trades for a long time**: that's normal. Crossovers with RSI in the 40–65 range don't happen often.
+
+## Good to know
+
+- The bot trades at the **last finished 1-minute candle's** closing price, so the price can be up to about a minute old.
+- If you stop the bot while a trade is open, that trade is **forgotten**; it isn't saved for next time. The summary shows it so you know.
+- `trades.csv` keeps growing across runs. Delete it to start a fresh history.
+- **No real money** until the paper results prove the strategy works over a long period. See `CLAUDE.md`.
