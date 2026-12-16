@@ -24,10 +24,15 @@ export const STOP_LOSS_PCT = 0.02 // Initial stop: 2% below the entry
 export const TRAIL_START_PCT = 0.02 // Trailing starts once the price has been 2% above the entry
 export const TRAIL_PCT = 0.015 // Then the stop trails 1.5% below the highest price
 
+// The three exit settings, adjustable for parameter sweeps. Leaving them out means the values above.
+export type V3Params = { stop_loss_pct: number; trail_start_pct: number; trail_pct: number }
+export const V3_DEFAULTS: V3Params = { stop_loss_pct: STOP_LOSS_PCT, trail_start_pct: TRAIL_START_PCT, trail_pct: TRAIL_PCT }
+
 export type V3State = BotState & {
   cooldown_until: number | null
   high_since_entry: number | null // Highest checked price since the open trade was bought
   trailing: boolean // Has the open trade reached +2% (so the stop is now at least break-even)?
+  params?: V3Params // Exit settings; V3_DEFAULTS when missing
 }
 
 function buyV3(state: V3State, price: number, reason: string, now: Date): string {
@@ -35,7 +40,7 @@ function buyV3(state: V3State, price: number, reason: string, now: Date): string
   const spend = state.balance * POSITION_FRACTION
   if (spend < 1) return `Ignored BUY: balance too low ($${state.balance.toFixed(2)})`
   const quantity = (spend * (1 - FEE_PCT)) / price
-  const stop = price * (1 - STOP_LOSS_PCT)
+  const stop = price * (1 - (state.params ?? V3_DEFAULTS).stop_loss_pct)
   state.balance -= spend
   state.position = { entry_price: price, quantity, cost: spend, stop_loss: stop, take_profit: null, opened_at: stamp(now) }
   state.high_since_entry = price
@@ -52,10 +57,11 @@ function buyV3(state: V3State, price: number, reason: string, now: Date): string
 function checkExitsV3(state: V3State, price: number, now: Date): string | null {
   const pos = state.position
   if (!pos) return null
+  const p = state.params ?? V3_DEFAULTS
   state.high_since_entry = Math.max(state.high_since_entry ?? pos.entry_price, price)
-  if (state.high_since_entry >= pos.entry_price * (1 + TRAIL_START_PCT)) state.trailing = true
+  if (state.high_since_entry >= pos.entry_price * (1 + p.trail_start_pct)) state.trailing = true
   if (state.trailing) {
-    const trail = Math.max(pos.entry_price, state.high_since_entry * (1 - TRAIL_PCT))
+    const trail = Math.max(pos.entry_price, state.high_since_entry * (1 - p.trail_pct))
     pos.stop_loss = Math.max(pos.stop_loss, trail) // A stop only ever moves up
   }
   if (price > pos.stop_loss) return null

@@ -95,7 +95,7 @@ export async function compareV2V3(days: number, nowMs = Date.now()) {
 }
 
 // Turn a replay into the numbers and the honest summary the page shows
-function summarize(r: Replayed, c5: Candle[], from: number, days: number, name: string): BacktestResult {
+export function summarize(r: Replayed, c5: Candle[], from: number, days: number, name: string): BacktestResult {
   const start = r.state.starting_balance
 
   // Pair each SELL with the BUY before it
