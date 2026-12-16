@@ -109,6 +109,7 @@ It prints the final balance, number of trades, win rate, biggest loss, max drawd
 | `experiments.py` | Compares variations of the **old** strategy fairly: picks the best on the older half of the period, then scores it on the newer half. Run `python experiments.py 1095` for 3 years |
 | `trend_test.py` | Tests the live 20-day breakout (same code) and a 200-day trend rule over about 6 years |
 | `trades.csv` | Your trade history, created on the first trade (open it in Excel or Google Sheets) |
+| `state.json` | The bot's saved wallet, so restarts continue where they left off (created automatically) |
 | `PLAN.md` | The original design plan |
 | `CLAUDE.md` | Project rule: paper trading only |
 
@@ -125,6 +126,7 @@ It prints the final balance, number of trades, win rate, biggest loss, max drawd
 - Signals come from **finished** daily candles, so a new signal can appear at most once a day. Expect weeks between trades.
 - The strategy **loses on most trades** (about 6 in 10 in the backtest) and makes its money from a few big trends. A run of losses is expected, not a sign it's broken.
 - The stop is checked against the live price every 60 seconds. If the price jumps past the stop between two checks, the loss can be bigger than 2%.
-- If you stop the bot while a trade is open, that trade is **forgotten**; it isn't saved for next time. The summary shows it so you know. With trades lasting weeks, **keep the bot running** for the paper trial.
-- `trades.csv` keeps growing across runs. Delete it to start a fresh history.
+- **Stopping and restarting is safe.** The bot saves its wallet (balance, open trade and stop, past results) to `state.json` after every change, and picks up where it left off when you run `python main.py` again. While it's stopped, nothing watches the stop loss; when it restarts it checks the live price straight away.
+- **To start over with a fresh $1,000,** stop the bot and delete `state.json` (and `trades.csv` if you also want a fresh trade history).
+- If `state.json` gets damaged, the bot refuses to start and says so, rather than quietly wiping your paper record.
 - **No real money** until the paper results prove the strategy works over a long period. See `CLAUDE.md`.

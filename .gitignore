@@ -4,3 +4,5 @@ __pycache__/
 .pytest_cache/
 trades.csv
 backtest_trades.csv
+state.json
+state.json.tmp

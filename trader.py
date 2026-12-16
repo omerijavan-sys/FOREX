@@ -12,6 +12,9 @@ How to use it:
     trader.sell(99000, "breakdown")
     print(trader.get_profit())
 
+    trader = PaperTrader(state_file="state.json")   # live bot: loads the saved wallet if there is one,
+                                                    # and saves it after every change
+
 Rules it enforces:
     - Only one trade at a time: no buying if already holding.
     - Risk at most 2% of the balance per trade: the trade is sized so hitting the stop loses 2%.
@@ -22,6 +25,7 @@ Rules it enforces:
 """
 
 import csv                       # Lets us write rows to a .csv file (opens in Excel/Sheets)
+import json                      # Lets us save/load the wallet to state.json, so restarts don't lose it
 import os                        # Lets us check whether trades.csv already exists
 from datetime import datetime, timezone  # Lets us stamp each trade with the current time
 
@@ -32,6 +36,7 @@ STOP_LOSS_PCT = 0.015       # Close the trade if price falls 1.5% below where we
 TAKE_PROFIT_PCT = 0.03      # Close the trade if price rises 3% above where we bought
 FEE_PCT = 0.001             # Binance charges 0.1% per trade
 TRADES_FILE = "trades.csv"  # Where every trade is saved
+STATE_FILE = "state.json"   # Where the live bot saves its wallet (balance, open trade) between runs
 
 # The columns of trades.csv, in order
 CSV_COLUMNS = ["time", "action", "price", "quantity", "reason",
@@ -41,7 +46,7 @@ CSV_COLUMNS = ["time", "action", "price", "quantity", "reason",
 class PaperTrader:
     """A pretend trading account that holds USDT cash and at most one BTC position."""
 
-    def __init__(self, starting_balance=STARTING_BALANCE, trades_file=TRADES_FILE):
+    def __init__(self, starting_balance=STARTING_BALANCE, trades_file=TRADES_FILE, state_file=None):
         # Remember what we started with, so we can work out total profit later
         self.starting_balance = starting_balance
         # Cash we have right now (USDT)
@@ -52,6 +57,64 @@ class PaperTrader:
         self.position = None
         # A running list of every closed trade's profit/loss (in dollars)
         self.closed_pnls = []
+        # The start time of the last candle the bot acted on (so a restart can't act on it twice)
+        self.last_acted_candle = None
+        # Where to save the wallet between runs (None = don't save, e.g. in backtests)
+        self.state_file = state_file
+        # True if we picked up where a previous run left off
+        self.resumed = False
+        # If there's a saved wallet from a previous run, load it
+        if state_file and os.path.exists(state_file):
+            self._load_state()
+
+    # ------------------------------------------------------------------ saving between runs
+
+    def _load_state(self):
+        """Load the wallet saved by a previous run. Raises ValueError if the file is damaged."""
+        try:
+            # Read the saved file
+            with open(self.state_file) as f:
+                saved = json.load(f)
+            # Put every saved value back
+            self.starting_balance = float(saved["starting_balance"])
+            self.balance = float(saved["balance"])
+            self.position = saved["position"]
+            self.closed_pnls = [float(p) for p in saved["closed_pnls"]]
+            self.last_acted_candle = saved.get("last_acted_candle")
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            # Don't silently start over: that would quietly throw away the paper record
+            raise ValueError(f"{self.state_file} is damaged ({error}). Fix it, or delete it to start "
+                             f"fresh with ${STARTING_BALANCE:,.0f}.") from error
+        # Remember that we continued from a previous run
+        self.resumed = True
+
+    def save_state(self):
+        """Save the wallet to state_file (if one was given)."""
+        # Backtests don't use a state file
+        if not self.state_file:
+            return
+        # Everything needed to continue exactly where we left off
+        saved = {
+            "starting_balance": self.starting_balance,
+            "balance": self.balance,
+            "position": self.position,
+            "closed_pnls": self.closed_pnls,
+            "last_acted_candle": self.last_acted_candle,
+            "saved_at": self._now(),
+        }
+        # Write to a temporary file first, then swap it in: if the computer crashes mid-write,
+        # the old state.json is still intact instead of half-written
+        temp_file = self.state_file + ".tmp"
+        with open(temp_file, "w") as f:
+            json.dump(saved, f, indent=2)
+        os.replace(temp_file, self.state_file)
+
+    def mark_candle_acted(self, candle_time):
+        """Remember that the bot has acted on this candle, and save it."""
+        # Only save if it actually changed
+        if candle_time != self.last_acted_candle:
+            self.last_acted_candle = candle_time
+            self.save_state()
 
     # ------------------------------------------------------------------ helpers
 
@@ -147,7 +210,10 @@ class PaperTrader:
             "cost": spend,                                      # Total dollars spent (fee included)
             "stop_loss": stop_price,                            # Sell if price drops to here
             "take_profit": take_profit,                         # Sell if price rises to here (None = no target)
+            "opened_at": self._now(),                           # When we bought
         }
+        # Save the wallet first, so a crash right now can't lose the trade
+        self.save_state()
         # Save the trade to trades.csv
         self._save_trade("BUY", price, quantity, reason)
         # Show what happened
@@ -187,6 +253,8 @@ class PaperTrader:
         self.closed_pnls.append(pnl)
         # We no longer hold anything
         self.position = None
+        # Save the wallet first, so a crash right now can't lose the result
+        self.save_state()
         # Save the trade to trades.csv
         self._save_trade("SELL", price, pos["quantity"], reason, f"{pnl:.2f}", f"{pnl_pct:.2f}")
         # Show what happened, with a + sign for profits

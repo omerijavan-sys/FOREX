@@ -19,12 +19,9 @@ from datetime import datetime, timezone  # For the time shown on each line
 from data import get_closed_candles, get_current_price, INTERVAL  # Finished candles + live price
 from strategy import (get_signal, stop_price, breakout_levels,  # The 20-day breakout strategy
                       BREAKOUT_DAYS, EXIT_DAYS)
-from trader import PaperTrader           # The fake wallet that "trades"
+from trader import PaperTrader, STATE_FILE  # The fake wallet that "trades", and where it's saved
 
 LOOP_SECONDS = 60   # How often the bot checks the live price (for the stop loss)
-
-# The start time of the last candle we acted on (None until the first round)
-last_acted_candle = None
 
 
 def print_banner(trader):
@@ -41,7 +38,17 @@ def print_banner(trader):
     print(line)
     # Starting balance and how often we check
     print(f"Strategy: {BREAKOUT_DAYS}-day breakout | {INTERVAL} candles | price check every {LOOP_SECONDS}s")
-    print(f"Starting balance: ${trader.balance:,.2f} | max risk 2% per trade")
+    if trader.resumed:
+        # Continuing a previous run: show where we are
+        print(f"Resumed from {STATE_FILE}: balance ${trader.balance:,.2f} | "
+              f"{len(trader.closed_pnls)} closed trades | total P&L ${trader.get_profit():+,.2f}")
+        if trader.is_holding():
+            pos = trader.position
+            print(f"Open trade: {pos['quantity']:.6f} BTC bought at ${pos['entry_price']:,.2f} "
+                  f"on {pos.get('opened_at', '?')}, stop ${pos['stop_loss']:,.2f}")
+    else:
+        # A brand-new run
+        print(f"Starting balance: ${trader.balance:,.2f} | max risk 2% per trade (new run, saved to {STATE_FILE})")
     # How to stop
     print("Press Ctrl+C to stop.\n")
 
@@ -51,9 +58,6 @@ def run_once(trader):
 
     Returns the price it used (or None if there were no prices).
     """
-    # We remember which candle we last acted on across rounds, so we use the file-wide variable
-    global last_acted_candle
-
     # 1. Get the last 100 finished daily candles (data.py keeps retrying if the internet is down)
     candles = get_closed_candles()
     # If we somehow got nothing, skip this round
@@ -74,12 +78,12 @@ def run_once(trader):
 
     # Is this a candle we haven't acted on yet? (A signal stays the same all day,
     # so without this the bot could buy again right after a stop loss on the same day.)
-    new_candle = newest_candle != last_acted_candle
+    new_candle = newest_candle != trader.last_acted_candle
 
     # 3. Act on the signal, at most once per candle
     if new_candle:
-        # Mark this candle as handled, whatever we decide below
-        last_acted_candle = newest_candle
+        # Mark this candle as handled, whatever we decide below (saved, so a restart won't redo it)
+        trader.mark_candle_acted(newest_candle)
         if exit_reason:
             # We were just stopped out; don't jump straight back in
             pass
@@ -113,25 +117,30 @@ def print_summary(trader, last_price):
     losses = len(trader.closed_pnls) - wins
     # Heading
     print("\n" + "=" * 50)
-    print("Stopped. Session summary (paper money):")
+    print("Stopped. Summary since the first run (paper money):")
     # Number of finished trades and the win/loss split
     print(f"  Closed trades: {len(trader.closed_pnls)}  (wins {wins}, losses {losses})")
     # Cash at the end
     print(f"  Cash balance:  ${trader.balance:,.2f}")
-    # Warn if a trade is still open (it's simply forgotten when the program ends)
+    # Mention the open trade: it's saved and will be picked up again next time
     if trader.is_holding():
-        print(f"  Open trade:    bought at ${trader.position['entry_price']:,.2f} (not closed)")
+        print(f"  Open trade:    bought at ${trader.position['entry_price']:,.2f} (kept, continues next run)")
     # Total profit, counting the open trade at the last known price
     print(f"  Total P&L:     ${trader.get_profit(last_price):+,.2f}")
     # All trades are in the CSV
-    print(f"  Trades saved in {trader.trades_file}")
+    print(f"  Trades saved in {trader.trades_file}, wallet saved in {STATE_FILE}")
     print("=" * 50)
 
 
 def main():
     """Start the bot and keep it running until Ctrl+C."""
-    # Create the fake wallet with $1000
-    trader = PaperTrader()
+    # Load the saved wallet if there is one, otherwise start fresh with $1000
+    try:
+        trader = PaperTrader(state_file=STATE_FILE)
+    except ValueError as error:
+        # The saved file is damaged: stop rather than silently starting over
+        print(f"[main] Can't start: {error}")
+        return
     # Show the banner
     print_banner(trader)
     # Remember the last price we saw, for the summary
