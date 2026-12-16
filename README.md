@@ -46,6 +46,8 @@ The online bot runs on Netlify, so it keeps going when your computer is off. It'
 
 **Strategy V2 (candidate, not live):** `web/src/v2/`. It uses 1-hour candles, only buys when the price is above EMA 200, buys on an EMA 9/21 cross up with RSI 45–65, waits 4 hours after a losing trade, and puts 25% of the balance into each trade. Stop (−1.5%) and target (+3%) are the same as V1. The backtest page compares both on the same prices over the last **30, 180 and 365 days**, with one button each ("Compare V1 vs V2", "Run 180d", "Run 365d"). Long periods download up to ~150,000 candles in 1,000-candle pages and take about 6 seconds. Results are saved for 15 minutes, so repeat clicks are instant. For longer periods, with a month-by-month view of V2, run `node scripts/compare.mts 180 365` from `web/`. The live bot still runs V1.
 
+**Strategy V3 (candidate, not live):** `web/src/v3/`. It buys exactly like V2 but exits differently. There's no EMA cross-down exit and no +3% target. Instead it has a −2% stop, and once the price has been +2% above the entry the stop moves to at least break-even, then trails 1.5% below the highest price. The backtest page compares V2 vs V3 over 180 and 365 days, including average win, average loss and biggest win.
+
 The trial report also replays that code over the trial dates to check the live trades. To backtest from the command line (Node 22 or newer), run this from `web/`:
 
 ```bash

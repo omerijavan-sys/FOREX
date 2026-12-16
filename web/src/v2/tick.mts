@@ -15,7 +15,7 @@ export const STRATEGY_ID_V2 = "v2-ema9-21-rsi45-65-ema200-1h"
 // So the signal is worked out once per candle list and remembered (this matters for long backtests,
 // which run ~105,000 rounds a year; the answer is exactly the same either way).
 const checkCache = new WeakMap<Candle[], ReturnType<typeof checkV2>>()
-function cachedCheck(candles: Candle[]) {
+export function cachedCheck(candles: Candle[]) {
   let check = checkCache.get(candles)
   if (!check) { check = checkV2(candles.map((c) => c.close)); checkCache.set(candles, check) }
   return check

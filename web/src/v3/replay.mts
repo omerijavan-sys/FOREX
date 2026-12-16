@@ -1,0 +1,12 @@
+// v3/replay.mts - replays Strategy V3 over past prices with a fresh $1000 paper wallet.
+// PAPER TRADING ONLY. Uses the same replay loop as V2 (v2/replay.mts).
+
+import { type Candle } from "../strategy.mts"
+import { newState } from "../trader.mts"
+import { replayHourly } from "../v2/replay.mts"
+import { runTickV3, STRATEGY_ID_V3, type V3State } from "./tick.mts"
+
+export function replayV3(c1h: Candle[], c5: Candle[], fromMs: number) {
+  const state: V3State = { ...newState(), strategy: STRATEGY_ID_V3, cooldown_until: null, high_since_entry: null, trailing: false }
+  return replayHourly(c1h, c5, fromMs, state, runTickV3)
+}

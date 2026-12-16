@@ -102,6 +102,23 @@
     <div class="cmpBody" hidden></div>
   </section>
 
+  <section class="card">
+    <div style="font-weight:700;font-size:18px">Compare V2 vs Strategy V3 (candidate, not live): same entries, new exits</div>
+    <div class="muted">
+      V3 buys exactly like V2 (1-hour candles, above EMA 200, EMA 9/21 cross up with RSI 45–65, 25% per trade, 4-hour cooldown after a loss).
+      Its exits are different: no EMA cross-down exit and no +3% target. A −2% stop; once the price has been +2% above the entry,
+      the stop moves to at least break-even and then trails 1.5% below the highest price.
+    </div>
+  </section>
+  <section class="card cmp" data-days="180" data-pair="v2v3">
+    <div class="cmpHead"><h2>V2 vs V3 · last 180 days</h2><button class="small">⇄ Run 180d</button></div>
+    <div class="cmpBody" hidden></div>
+  </section>
+  <section class="card cmp" data-days="365" data-pair="v2v3">
+    <div class="cmpHead"><h2>V2 vs V3 · last 365 days</h2><button class="small">⇄ Run 365d</button></div>
+    <div class="cmpBody" hidden></div>
+  </section>
+
   <div id="error" class="error" hidden></div>
 
   <section id="results" hidden>
@@ -131,7 +148,7 @@ const $ = (id) => document.getElementById(id)
 const usd = (n) => "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const signedUsd = (n) => (n >= 0 ? "+" : "−") + usd(Math.abs(n))
 const pct = (n, d = 1) => (n >= 0 ? "+" : "−") + Math.abs(n).toFixed(d) + "%"
-const EXIT = { TAKE_PROFIT: "Take profit", STOP_LOSS: "Stop loss", EMA_CROSS_DOWN: "EMA cross down" }
+const EXIT = { TAKE_PROFIT: "Take profit", STOP_LOSS: "Stop loss", EMA_CROSS_DOWN: "EMA cross down", TRAILING_STOP: "Trailing stop" }
 
 function tradeNote(t) {
   return t ? `${pct(t.pnl_pct, 2)} · ${EXIT[t.exit]} · bought ${t.bought_at.slice(5, 16)}` : "no trades"
@@ -189,12 +206,30 @@ const row = (label, a, b, classes = ["", ""]) => {
   return tr
 }
 const tone = (n) => (n < -0.05 ? "neg" : n > 0.05 ? "pos" : "")
+const exitsText = (r) => [
+  r.exits.trailing_stop && `${r.exits.trailing_stop} trailing stop`, r.exits.take_profit && `${r.exits.take_profit} target`,
+  r.exits.stop_loss && `${r.exits.stop_loss} stop loss`, r.exits.ema_cross_down && `${r.exits.ema_cross_down} EMA cross`,
+].filter(Boolean).join(", ") || "–"
 
-function renderCompare(box, { v1, v2, computed_at, cached }) {
+const PAIRS = {
+  v1v2: { keys: ["v1", "v2"], names: ["V1", "V2"], heads: ["V1 (live)", "V2 (candidate)"] },
+  v2v3: { keys: ["v2", "v3"], names: ["V2", "V3"], heads: ["V2 (candidate)", "V3 (candidate)"] },
+}
+
+function renderCompare(box, d, pairName) {
+  const pair = PAIRS[pairName]
+  const [v1, v2] = pair.keys.map((k) => d[k])
+  const [n1, n2] = pair.names
+  const { computed_at, cached } = d
   const trade = (t) => (t ? signedUsd(t.pnl_usd) : "–")
   const winRate = (r) => (r.total_trades ? r.win_rate_pct.toFixed(0) + "%" : "–")
+  const avgPct = (n) => (n == null ? "–" : pct(n, 2))
   const table = document.createElement("table")
-  table.innerHTML = '<thead><tr><th></th><th class="num">V1 (live)</th><th class="num">V2 (candidate)</th></tr></thead>'
+  const head = document.createElement("thead"), hr = document.createElement("tr")
+  for (const [text, cls] of [["", ""], [pair.heads[0], "num"], [pair.heads[1], "num"]]) {
+    const th = document.createElement("th"); th.textContent = text; if (cls) th.className = cls; hr.appendChild(th)
+  }
+  head.appendChild(hr); table.appendChild(head)
   const body = document.createElement("tbody")
   body.append(
     row("Final balance", usd(v1.final_balance), usd(v2.final_balance), [tone(v1.return_pct), tone(v2.return_pct)]),
@@ -207,6 +242,13 @@ function renderCompare(box, { v1, v2, computed_at, cached }) {
     row("Worst drop", v1.max_drawdown_pct.toFixed(1) + "%", v2.max_drawdown_pct.toFixed(1) + "%"),
     row("BTC buy-and-hold", pct(v1.btc_change_pct), pct(v2.btc_change_pct), [tone(v1.btc_change_pct), tone(v2.btc_change_pct)]),
   )
+  if (pairName === "v2v3") body.append(
+    row("Average win (% of trade)", avgPct(v1.avg_win_pct), avgPct(v2.avg_win_pct)),
+    row("Average loss (% of trade)", avgPct(v1.avg_loss_pct), avgPct(v2.avg_loss_pct)),
+    row("Biggest win", v1.best_trade && v1.best_trade.pnl_usd > 0 ? `${signedUsd(v1.best_trade.pnl_usd)} (${pct(v1.best_trade.pnl_pct, 2)})` : "–",
+      v2.best_trade && v2.best_trade.pnl_usd > 0 ? `${signedUsd(v2.best_trade.pnl_usd)} (${pct(v2.best_trade.pnl_pct, 2)})` : "–"),
+    row("How trades ended", exitsText(v1), exitsText(v2)),
+  )
   table.appendChild(body)
   const wrap = document.createElement("div"); wrap.className = "scroll"; wrap.appendChild(table)
 
@@ -215,12 +257,14 @@ function renderCompare(box, { v1, v2, computed_at, cached }) {
   let note = `${v1.from} to ${v1.to} UTC. `
   if (both.every((r) => r.return_pct < -0.05)) note += "Both lost money; holding cash (0%) beat both. "
   else if (both.every((r) => r.return_pct > 0.05)) note += "Both made money. "
-  const beatHold = both.filter((r) => r.return_pct > r.btc_change_pct).map((r, i) => (r === v1 ? "V1" : "V2"))
+  const beatHold = both.filter((r) => r.return_pct > r.btc_change_pct).map((r) => (r === v1 ? n1 : n2))
   note += beatHold.length ? `${beatHold.join(" and ")} did better than holding BTC (${pct(v1.btc_change_pct)}). ` : `Holding BTC (${pct(v1.btc_change_pct)}) did better than both. `
   if (v2.total_trades === 0)
-    note += "V2 made no trades: its buy rules (including staying out below EMA 200) never all lined up, so it sat in cash. That says nothing about whether its buys would make money. "
-  else if (v2.total_trades < 20) note += `V2 made only ${v2.total_trades} trades, too few to judge it. `
-  note += "V2 puts 25% of the balance into each trade, so its gains, losses and fees are about a quarter of what the same trades would give at 100%."
+    note += `${n2} made no trades: its buy rules (including staying out below EMA 200) never all lined up, so it sat in cash. That says nothing about whether its buys would make money. `
+  else if (v2.total_trades < 20) note += `${n2} made only ${v2.total_trades} trades, too few to judge it. `
+  note += pairName === "v2v3"
+    ? "Both put 25% of the balance into each trade, so account-level gains and losses are about a quarter of the trade-level percentages."
+    : "V2 puts 25% of the balance into each trade, so its gains, losses and fees are about a quarter of what the same trades would give at 100%."
   const p = document.createElement("p"); p.className = "muted"; p.style.marginBottom = "0"; p.textContent = note
   const when = document.createElement("footer")
   when.textContent = `Computed ${new Date(computed_at).toLocaleTimeString()}${cached ? " (saved result; recomputed at most every 15 minutes)" : ""}.`
@@ -230,15 +274,16 @@ function renderCompare(box, { v1, v2, computed_at, cached }) {
 
 for (const section of document.querySelectorAll(".cmp")) {
   const btn = section.querySelector("button"), box = section.querySelector(".cmpBody"), days = section.dataset.days
+  const pairName = section.dataset.pair || "v1v2"
   const label = btn.textContent
   btn.onclick = async () => {
     btn.disabled = true
     btn.textContent = days === "30" ? "Comparing…" : `Running… (downloading ~${days === "365" ? "150,000" : "74,000"} candles)`
     try {
-      const res = await fetch(`/api/backtest?days=${days}&compare=1`, { cache: "no-store" })
+      const res = await fetch(`/api/backtest?days=${days}&compare=${pairName === "v1v2" ? "1" : pairName}`, { cache: "no-store" })
       const d = await res.json().catch(() => ({ error: `the server answered ${res.status}` }))
       if (!res.ok) throw new Error(d.error || res.status)
-      renderCompare(box, d)
+      renderCompare(box, d, pairName)
     } catch (e) {
       const err = document.createElement("div"); err.className = "error"
       const msg = String(e.message || e)

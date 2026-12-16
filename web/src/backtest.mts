@@ -10,6 +10,7 @@ import { INTERVAL_MS, WINDOW, type Candle } from "./strategy.mts"
 import { replay } from "./report.mts"
 import { FEE_PCT, type BotState } from "./trader.mts"
 import { replayV2 } from "./v2/replay.mts"
+import { replayV3 } from "./v3/replay.mts"
 import { INTERVAL_MS as INTERVAL_MS_V2, WINDOW as WINDOW_V2 } from "./v2/strategy.mts"
 
 const STEP_MS = 5 * 60_000
@@ -40,7 +41,9 @@ export type BacktestResult = {
   win_rate_pct: number
   best_trade: RoundTrip | null
   worst_trade: RoundTrip | null
-  exits: { take_profit: number; stop_loss: number; ema_cross_down: number }
+  avg_win_pct: number | null // Average winning trade, % of the money in that trade
+  avg_loss_pct: number | null // Average losing trade, % of the money in that trade (negative)
+  exits: { take_profit: number; stop_loss: number; ema_cross_down: number; trailing_stop: number }
   fees_usd: number
   max_drawdown_pct: number
   open_trade: { bought_at: string; buy_price: number } | null
@@ -49,7 +52,7 @@ export type BacktestResult = {
   summary: string
 }
 
-const EXIT_NAMES: Record<string, string> = { TAKE_PROFIT: "TAKE_PROFIT", STOP_LOSS: "STOP_LOSS" }
+const EXIT_NAMES: Record<string, string> = { TAKE_PROFIT: "TAKE_PROFIT", STOP_LOSS: "STOP_LOSS", TRAILING_STOP: "TRAILING_STOP" }
 
 // What any replay returns (V1's replay in report.mts, V2's in v2/replay.mts)
 type Replayed = { state: BotState; lastStepMs: number; lastPrice: number; ret: number }
@@ -75,6 +78,19 @@ export async function compareV1V2(days: number, nowMs = Date.now()) {
   return {
     v1: summarize(replay(c15, c5, from), c5, from, days, "V1"),
     v2: summarize(replayV2(c1h, c5, from), c5, from, days, "V2"),
+  }
+}
+
+// V2 and V3 side by side (same entries, different exits): same days, prices, start and scoring
+export async function compareV2V3(days: number, nowMs = Date.now()) {
+  const from = Math.floor((nowMs - days * DAY_MS) / STEP_MS) * STEP_MS
+  const [c1h, c5] = await Promise.all([
+    getCandlesRange("1h", from - (WINDOW_V2 + 2) * INTERVAL_MS_V2, nowMs),
+    getCandlesRange("5m", from - STEP_MS, nowMs),
+  ])
+  return {
+    v2: summarize(replayV2(c1h, c5, from), c5, from, days, "V2"),
+    v3: summarize(replayV3(c1h, c5, from), c5, from, days, "V3"),
   }
 }
 
@@ -150,7 +166,9 @@ function summarize(r: Replayed, c5: Candle[], from: number, days: number, name: 
     win_rate_pct: winRate,
     best_trade: byPnl.at(-1) ?? null,
     worst_trade: byPnl[0] ?? null,
-    exits: { take_profit: count("TAKE_PROFIT"), stop_loss: count("STOP_LOSS"), ema_cross_down: count("EMA_CROSS_DOWN") },
+    avg_win_pct: average(trips.filter((t) => t.pnl_usd > 0).map((t) => t.pnl_pct)),
+    avg_loss_pct: average(trips.filter((t) => t.pnl_usd <= 0).map((t) => t.pnl_pct)),
+    exits: { take_profit: count("TAKE_PROFIT"), stop_loss: count("STOP_LOSS"), ema_cross_down: count("EMA_CROSS_DOWN"), trailing_stop: count("TRAILING_STOP") },
     fees_usd: fees,
     max_drawdown_pct: maxDd,
     open_trade: r.state.position ? { bought_at: r.state.position.opened_at, buy_price: r.state.position.entry_price } : null,
@@ -159,3 +177,5 @@ function summarize(r: Replayed, c5: Candle[], from: number, days: number, name: 
     summary,
   }
 }
+
+const average = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null)
