@@ -6,7 +6,7 @@ and it needs no API key.
 
 How to use it:
     from data import get_closed_candles, get_closing_prices, get_current_price
-    candles = get_closed_candles()   # last 100 finished 1-hour candles: [{"time": ..., "close": ...}, ...]
+    candles = get_closed_candles()   # last 100 finished daily candles: [{"time", "open", "high", "low", "close"}, ...]
     prices = get_closing_prices()    # just their closing prices, oldest first
     price = get_current_price()      # the live BTC price right now
 
@@ -21,7 +21,7 @@ import requests    # Lets us call websites/APIs over the internet (pip install r
 BASE_URL = "https://api.binance.com"       # Main Binance API: tried first
 FALLBACK_URL = "https://api.binance.us"    # Binance US: used automatically if the main one blocks your country (451)
 SYMBOL = "BTCUSDT"                         # The pair we trade: Bitcoin priced in USDT
-INTERVAL = "1h"                            # Candle size: 1 hour (1-minute lost money in the backtest)
+INTERVAL = "1d"                            # Candle size: 1 day (the breakout strategy works on daily candles)
 NUM_PRICES = 100                           # How many closing prices we want back
 RETRY_SECONDS = 5                          # How long to wait before trying again after an error
 TIMEOUT_SECONDS = 10                       # Give up on a single request if Binance doesn't answer in time
@@ -93,7 +93,7 @@ def request_binance(path, params, max_retries=None):
 
 
 def get_closed_candles(max_retries=None):
-    """Return the last 100 FINISHED candles, oldest first, as [{"time": ..., "close": ...}, ...].
+    """Return the last 100 FINISHED candles, oldest first, as [{"time", "open", "high", "low", "close"}, ...].
 
     "time" is when the candle started, in Binance's milliseconds. Returns [] if we gave up.
     """
@@ -107,9 +107,10 @@ def get_closed_candles(max_retries=None):
         if candles is None:
             return []
         try:
-            # Drop the newest candle (its price is still changing), then keep the start time
-            # (position 0) and the closing price (position 4, sent as text, so turn it into a number)
-            return [{"time": c[0], "close": float(c[4])} for c in candles[:-1]][-NUM_PRICES:]
+            # Drop the newest candle (its price is still changing). Each candle is a list:
+            # position 0 = start time, 1 = open, 2 = high, 3 = low, 4 = close (prices come as text)
+            return [{"time": c[0], "open": float(c[1]), "high": float(c[2]),
+                     "low": float(c[3]), "close": float(c[4])} for c in candles[:-1]][-NUM_PRICES:]
         except (TypeError, KeyError, IndexError, ValueError):
             # The answer wasn't a list of candles; report it and try again after a pause
             print(f"[data] Got unexpected candle data from Binance. Retrying in {RETRY_SECONDS} seconds...")
@@ -129,7 +130,7 @@ def get_closing_prices(max_retries=None):
 def get_current_price(max_retries=3):
     """Return the live BTC price right now, or None if Binance can't be reached.
 
-    This is used for stop loss / take profit, which must react within a minute, not once an hour.
+    This is used for the stop loss, which must react within a minute, not once a day.
     """
     # Ask Binance for the latest traded price
     answer = request_binance("/api/v3/ticker/price", {"symbol": SYMBOL}, max_retries)

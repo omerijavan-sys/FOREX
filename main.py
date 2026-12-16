@@ -1,8 +1,10 @@
 """
 main.py - starts the bot and runs it every 60 seconds.
 
-Every 60 seconds it checks the LIVE price for stop loss / take profit.
-Strategy signals use finished 1-hour candles, so it acts on a signal at most once per hour.
+Strategy: 20-day breakout on daily candles (see strategy.py).
+Every 60 seconds it checks the LIVE price against the stop loss.
+Signals use finished daily candles (a new one every day at 00:00 UTC),
+so it acts on a signal at most once per day. Expect about one trade a month.
 
 PAPER TRADING ONLY: fake money, real prices. No real orders are ever sent.
 
@@ -15,10 +17,11 @@ import time                              # For pausing between rounds
 from datetime import datetime, timezone  # For the time shown on each line
 
 from data import get_closed_candles, get_current_price, INTERVAL  # Finished candles + live price
-from strategy import get_signal, rsi     # Decides BUY / SELL / HOLD, and calculates RSI
+from strategy import (get_signal, stop_price, breakout_levels,  # The 20-day breakout strategy
+                      BREAKOUT_DAYS, EXIT_DAYS)
 from trader import PaperTrader           # The fake wallet that "trades"
 
-LOOP_SECONDS = 60   # How often the bot checks the live price (for stop loss / take profit)
+LOOP_SECONDS = 60   # How often the bot checks the live price (for the stop loss)
 
 # The start time of the last candle we acted on (None until the first round)
 last_acted_candle = None
@@ -37,41 +40,40 @@ def print_banner(trader):
     # Bottom of the banner
     print(line)
     # Starting balance and how often we check
-    print(f"Starting balance: ${trader.balance:,.2f} | {INTERVAL} candles | price check every {LOOP_SECONDS}s")
+    print(f"Strategy: {BREAKOUT_DAYS}-day breakout | {INTERVAL} candles | price check every {LOOP_SECONDS}s")
+    print(f"Starting balance: ${trader.balance:,.2f} | max risk 2% per trade")
     # How to stop
     print("Press Ctrl+C to stop.\n")
 
 
 def run_once(trader):
-    """One round: get prices, protect any open trade, act on a NEW candle's signal, print a status line.
+    """One round: get prices, protect any open trade, act on a NEW day's signal, print a status line.
 
     Returns the price it used (or None if there were no prices).
     """
     # We remember which candle we last acted on across rounds, so we use the file-wide variable
     global last_acted_candle
 
-    # 1. Get the last 100 finished 1-hour candles (data.py keeps retrying if the internet is down)
+    # 1. Get the last 100 finished daily candles (data.py keeps retrying if the internet is down)
     candles = get_closed_candles()
     # If we somehow got nothing, skip this round
     if not candles:
         print("[main] No prices this round, skipping.")
         return None
-    # The strategy only needs the closing prices
-    prices = [candle["close"] for candle in candles]
-    # The start time of the newest finished candle: tells us when a new candle has arrived
+    # The start time of the newest finished candle: tells us when a new day has finished
     newest_candle = candles[-1]["time"]
 
     # The live price right now; if it's unavailable, fall back to the last finished close
-    price = get_current_price() or prices[-1]
+    price = get_current_price() or candles[-1]["close"]
 
-    # Safety first: check the open trade's stop loss / take profit against the LIVE price, every round
+    # Safety first: check the open trade's stop loss against the LIVE price, every round
     exit_reason = trader.check_exits(price)
 
-    # 2. Ask the strategy what to do (it only changes when a new hourly candle finishes)
-    signal = get_signal(prices)
+    # 2. Ask the strategy what to do (it only changes when a new daily candle finishes, at 00:00 UTC)
+    signal = get_signal(candles, trader.is_holding())
 
-    # Is this a candle we haven't acted on yet? (A signal stays the same for a whole hour,
-    # so without this the bot could buy again right after a stop loss in the same hour.)
+    # Is this a candle we haven't acted on yet? (A signal stays the same all day,
+    # so without this the bot could buy again right after a stop loss on the same day.)
     new_candle = newest_candle != last_acted_candle
 
     # 3. Act on the signal, at most once per candle
@@ -79,20 +81,26 @@ def run_once(trader):
         # Mark this candle as handled, whatever we decide below
         last_acted_candle = newest_candle
         if exit_reason:
-            # We just closed at stop loss / take profit; don't jump straight back in
+            # We were just stopped out; don't jump straight back in
             pass
-        elif signal == "BUY" and not trader.is_holding():
-            # Open a paper trade at the live price, noting the RSI as the reason
-            trader.buy(price, f"EMA9 crossed above EMA21, RSI {rsi(prices):.1f}")
-        elif signal == "SELL" and trader.is_holding():
+        elif signal == "BUY":
+            # Open a paper trade at the live price, with the stop 2 x ATR below it
+            trader.buy(price, f"Close broke above the {BREAKOUT_DAYS}-day high",
+                       stop_price=stop_price(candles, price))
+        elif signal == "SELL":
             # Close the paper trade at the live price
-            trader.sell(price, f"SELL signal, RSI {rsi(prices):.1f}")
+            trader.sell(price, f"Close fell below the {EXIT_DAYS}-day low")
 
-    # 4. Print a one-line status
+    # 4. Print a one-line status, with the levels that would trigger the next BUY or SELL
+    high_20, low_10 = breakout_levels(candles)                           # Today's trigger levels
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")  # Current time
-    holding = "HOLDING" if trader.is_holding() else "no position"        # Are we in a trade?
-    print(f"{now} | BTC ${price:,.2f} | RSI {rsi(prices):5.1f} | {signal:<4} | "
-          f"balance ${trader.balance:,.2f} | {holding}")
+    if trader.is_holding():
+        # Show the stop and the exit level while in a trade
+        status = f"HOLDING, stop ${trader.position['stop_loss']:,.0f}, exit < ${low_10:,.0f}"
+    else:
+        # Show what close would trigger a buy
+        status = f"no position, buy > ${high_20:,.0f}"
+    print(f"{now} | BTC ${price:,.2f} | {signal:<4} | balance ${trader.balance:,.2f} | {status}")
     # Hand the price back so main() can use it in the final summary
     return price
 

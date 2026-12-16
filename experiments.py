@@ -22,7 +22,7 @@ import os          # For os.devnull: a "file" that discards everything written t
 import sys         # To read the number of days typed after "python experiments.py"
 
 import backtest                          # Reuses its downloader and its time formatting
-from strategy import get_signal, ema     # The live strategy, and the EMA helper
+from ema_strategy import get_signal, ema # The old EMA/RSI strategy, and the EMA helper
 from trader import PaperTrader, STARTING_BALANCE
 
 DAYS = 365          # How much history to test

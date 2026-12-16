@@ -7,16 +7,17 @@ Everything here is just numbers in memory, plus a log in trades.csv.
 How to use it:
     from trader import PaperTrader
     trader = PaperTrader()             # starts with $1000
-    trader.buy(97000, "EMA cross up")  # opens a paper trade
+    trader.buy(97000, "breakout", stop_price=91000)  # opens a paper trade with a custom stop
     trader.check_exits(95500)          # call on every new price: closes at stop loss / take profit
-    trader.sell(99000, "EMA cross down")
+    trader.sell(99000, "breakdown")
     print(trader.get_profit())
 
 Rules it enforces:
     - Only one trade at a time: no buying if already holding.
-    - Risk at most 2% of the balance per trade.
-    - Stop loss at -1.5% from the entry price.
-    - Take profit at +3% from the entry price.
+    - Risk at most 2% of the balance per trade: the trade is sized so hitting the stop loses 2%.
+    - With stop_price given (the live breakout strategy): that stop, and NO fixed take profit,
+      so winning trades can keep running until the strategy says SELL.
+    - Without stop_price (the old strategy and its backtests): stop -1.5%, take profit +3%.
     - Binance's 0.1% fee is charged on every buy and sell, so results stay realistic.
 """
 
@@ -59,12 +60,14 @@ class PaperTrader:
         # If position is not None, we're holding BTC
         return self.position is not None
 
-    def _position_value(self, price):
+    def _position_value(self, price, stop_price):
         """How much money to put into a trade, following the 2% risk rule."""
         # The most we're willing to lose on this trade, e.g. 2% of $1000 = $20
         money_at_risk = self.balance * RISK_PER_TRADE
-        # If the stop loss is 1.5% away, the trade size that loses exactly $20 is $20 / 0.015 = $1333
-        ideal_size = money_at_risk / STOP_LOSS_PCT
+        # How far below the entry the stop is, as a fraction (e.g. 0.06 = 6%)
+        stop_distance = (price - stop_price) / price
+        # The trade size that loses exactly $20 at the stop, e.g. $20 / 0.06 = $333
+        ideal_size = money_at_risk / stop_distance
         # We can't spend more than we have (no borrowing), so cap it at our balance
         return min(ideal_size, self.balance)
 
@@ -98,8 +101,11 @@ class PaperTrader:
 
     # ------------------------------------------------------------------ trading
 
-    def buy(self, price, reason="BUY signal"):
-        """Open a paper trade at this price. Returns True if it bought, False if not."""
+    def buy(self, price, reason="BUY signal", stop_price=None):
+        """Open a paper trade at this price. Returns True if it bought, False if not.
+
+        stop_price: where to sell if the price falls. If not given, -1.5% with a +3% take profit.
+        """
         # Safety check: a price must be a positive number
         if price is None or price <= 0:
             # Refuse bad prices instead of doing strange maths
@@ -110,8 +116,19 @@ class PaperTrader:
             # Explain why nothing happened
             print("[trader] Ignored BUY: already holding a position.")
             return False
+        # No custom stop given: use the fixed -1.5% stop and +3% take profit
+        if stop_price is None:
+            stop_price = price * (1 - STOP_LOSS_PCT)
+            take_profit = price * (1 + TAKE_PROFIT_PCT)
+        # Custom stop given: no fixed take profit (the strategy decides when to sell)
+        else:
+            take_profit = None
+        # A stop must be below the buy price, otherwise the trade makes no sense
+        if not 0 < stop_price < price:
+            print(f"[trader] Ignored BUY: stop ${stop_price:,.2f} must be below the price ${price:,.2f}.")
+            return False
         # Work out how many dollars to put in (2% risk rule, capped at balance)
-        spend = self._position_value(price)
+        spend = self._position_value(price, stop_price)
         # Too little money left to trade sensibly
         if spend < 1:
             # Explain why nothing happened
@@ -128,15 +145,15 @@ class PaperTrader:
             "entry_price": price,                               # Where we bought
             "quantity": quantity,                               # How much BTC we hold
             "cost": spend,                                      # Total dollars spent (fee included)
-            "stop_loss": price * (1 - STOP_LOSS_PCT),           # Sell if price drops to here
-            "take_profit": price * (1 + TAKE_PROFIT_PCT),       # Sell if price rises to here
+            "stop_loss": stop_price,                            # Sell if price drops to here
+            "take_profit": take_profit,                         # Sell if price rises to here (None = no target)
         }
         # Save the trade to trades.csv
         self._save_trade("BUY", price, quantity, reason)
         # Show what happened
-        print(f"[trader] BUY  {quantity:.6f} BTC @ ${price:,.2f} | "
-              f"stop ${self.position['stop_loss']:,.2f} | target ${self.position['take_profit']:,.2f} | "
-              f"cash ${self.balance:,.2f} | {reason}")
+        target_text = f"${take_profit:,.2f}" if take_profit else "none (strategy exit)"
+        print(f"[trader] BUY  {quantity:.6f} BTC @ ${price:,.2f} (${spend:,.2f}) | "
+              f"stop ${stop_price:,.2f} | target {target_text} | cash ${self.balance:,.2f} | {reason}")
         # Tell the caller it worked
         return True
 
@@ -189,12 +206,12 @@ class PaperTrader:
         # Price fell to (or below) the stop loss: cut the loss
         if price <= self.position["stop_loss"]:
             # Close the trade and record why
-            self.sell(price, "STOP_LOSS (-1.5%)")
+            self.sell(price, "STOP_LOSS")
             return "STOP_LOSS"
-        # Price rose to (or above) the take profit: lock in the gain
-        if price >= self.position["take_profit"]:
+        # Price rose to (or above) the take profit, if this trade has one: lock in the gain
+        if self.position["take_profit"] and price >= self.position["take_profit"]:
             # Close the trade and record why
-            self.sell(price, "TAKE_PROFIT (+3%)")
+            self.sell(price, "TAKE_PROFIT")
             return "TAKE_PROFIT"
         # Price is between the two levels: keep holding
         return None

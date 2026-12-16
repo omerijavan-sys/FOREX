@@ -1,5 +1,5 @@
 """
-backtest.py - tests our strategy on the last 30 days of real BTC/USDT prices.
+backtest.py - tests the OLD EMA/RSI strategy (ema_strategy.py) on recent real BTC/USDT prices.
 
 PAPER ONLY: it replays history with fake money. Nothing is traded.
 
@@ -10,10 +10,10 @@ Run it with:
 How it works, hour by hour (the same order as main.py):
     1. If a trade is open, check whether this hour's low hit the stop loss
        or its high hit the take profit.
-    2. Ask strategy.get_signal() about the last 100 closing prices.
+    2. Ask ema_strategy.get_signal() about the last 100 closing prices.
     3. BUY or SELL at this hour's closing price with PaperTrader, exactly like the live bot.
 
-It uses the SAME get_signal() from strategy.py and the SAME PaperTrader from trader.py,
+It uses get_signal() from ema_strategy.py and the SAME PaperTrader from trader.py,
 so the rules, position size and fees are identical to the live bot.
 Trades are saved to backtest_trades.csv (your live trades.csv is not touched).
 """
@@ -26,7 +26,7 @@ from datetime import datetime, timezone  # To print candle dates in a readable w
 import requests                          # To download history from Binance
 
 import data                              # We reuse its Binance addresses (main + US fallback)
-from strategy import get_signal          # Our exact live strategy
+from ema_strategy import get_signal      # The old EMA 9/21 + RSI strategy
 from trader import PaperTrader, STARTING_BALANCE, FEE_PCT  # Our exact live paper wallet
 
 # --- Settings ---

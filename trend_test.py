@@ -12,7 +12,7 @@ and are NOT tuned afterwards (tuning on the same data would just fit the past):
 
 S1. 200-day trend:  hold BTC while the daily close is above its 200-day average; otherwise hold cash.
                     All-in, no stop (the simplest form of the idea, NOT capped at 2% risk).
-S2. 20-day breakout: buy when the close breaks above the highest high of the previous 20 days.
+S2. 20-day breakout (the LIVE strategy, using strategy.py's own code): buy when the close breaks above the highest high of the previous 20 days.
                     Sell when the close falls below the lowest low of the previous 10 days,
                     or at a stop 2 x ATR(20) below the entry (ATR = the typical daily price range).
                     Position sized so hitting the stop loses at most 2% of the balance.
@@ -26,6 +26,7 @@ import sys          # To read the number of days typed after the file name
 from datetime import datetime, timezone  # For calendar years
 
 import backtest     # Reuses its downloader (with the Binance US fallback)
+from strategy import get_signal, stop_price  # S2 is the LIVE strategy: same code as the bot
 
 DAYS = 2190         # About 6 years
 WARMUP = 200        # Days before the test starts, so the 200-day average already exists
@@ -82,16 +83,17 @@ def run(candles, strategy, start, end):
             elif not above and qty:
                 sell(closes[i])
         elif strategy == "S2":
-            high20 = max(x["high"] for x in candles[i - 20: i])   # Highest high of the previous 20 days
-            low10 = min(x["low"] for x in candles[i - 10: i])     # Lowest low of the previous 10 days
-            if not qty and closes[i] > high20:
-                stop_distance = 2 * atr(candles, 20, i)
+            # The exact live strategy code from strategy.py, on the days up to and including today
+            window = candles[i - 30: i + 1]
+            signal = get_signal(window, holding=bool(qty))
+            if signal == "BUY":
+                stop_distance = closes[i] - stop_price(window, closes[i])
                 # Spend so that falling to the stop loses 2% of the balance, but never more than we have
                 spend = min(cash, cash * RISK / (stop_distance / closes[i]))
                 cost, qty = spend, spend * (1 - FEE) / closes[i]
                 cash -= spend
                 stop = closes[i] - stop_distance
-            elif qty and closes[i] < low10:
+            elif signal == "SELL":
                 sell(closes[i])
         elif strategy == "HOLD" and i == start:
             # Buy & hold: buy on the first day, never sell until the end
