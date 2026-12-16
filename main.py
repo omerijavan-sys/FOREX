@@ -4,7 +4,7 @@ main.py - starts the bot and runs it every 60 seconds.
 Strategy: 20-day breakout on daily candles (see strategy.py).
 Every 60 seconds it checks the LIVE price against the stop loss.
 Signals use finished daily candles (a new one every day at 00:00 UTC),
-so it acts on a signal at most once per day. Expect about one trade a month.
+so it acts on a signal at most once per day. Expect about 6 trades a year (one every ~2 months).
 
 PAPER TRADING ONLY: fake money, real prices. No real orders are ever sent.
 
@@ -40,6 +40,7 @@ def print_banner(trader):
     print(f"Strategy: {BREAKOUT_DAYS}-day breakout | {INTERVAL} candles | price check every {LOOP_SECONDS}s")
     if trader.resumed:
         # Continuing a previous run: show where we are
+        print(f"Paper trial started {trader.started_at} UTC (pass criteria: TRIAL.md)")
         print(f"Resumed from {STATE_FILE}: balance ${trader.balance:,.2f} | "
               f"{len(trader.closed_pnls)} closed trades | total P&L ${trader.get_profit():+,.2f}")
         if trader.is_holding():
@@ -141,6 +142,8 @@ def main():
         # The saved file is damaged: stop rather than silently starting over
         print(f"[main] Can't start: {error}")
         return
+    # Save straight away, so a brand-new trial gets its start date recorded
+    trader.save_state()
     # Show the banner
     print_banner(trader)
     # Remember the last price we saw, for the summary

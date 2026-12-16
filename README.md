@@ -110,6 +110,7 @@ It prints the final balance, number of trades, win rate, biggest loss, max drawd
 | `trend_test.py` | Tests the live 20-day breakout (same code) and a 200-day trend rule over about 6 years |
 | `trades.csv` | Your trade history, created on the first trade (open it in Excel or Google Sheets) |
 | `state.json` | The bot's saved wallet, so restarts continue where they left off (created automatically) |
+| `TRIAL.md` | **The paper trial's pass criteria**, fixed before the trial started: what counts as "proven" |
 | `PLAN.md` | The original design plan |
 | `CLAUDE.md` | Project rule: paper trading only |
 
@@ -119,14 +120,15 @@ It prints the final balance, number of trades, win rate, biggest loss, max drawd
 - **`Both Binance and Binance US block your country (451)`**: neither API is available where you are, so the bot needs a different price source.
 - **`No connection to Binance`**: check your internet. The bot keeps retrying every 5 seconds by itself.
 - **`ModuleNotFoundError: No module named 'requests'`**: run `pip install -r requirements.txt`.
-- **No trades for a long time**: that's normal. Breakouts happen roughly once a month, and in a falling market there can be none for months. The status line shows the price that would trigger the next buy.
+- **No trades for a long time**: that's normal. The backtest made about 6 trades a year (one every ~2 months), and in a falling market there can be none for many months. The status line shows the price that would trigger the next buy.
 
 ## Good to know
 
-- Signals come from **finished** daily candles, so a new signal can appear at most once a day. Expect weeks between trades.
+- Signals come from **finished** daily candles, so a new signal can appear at most once a day. Expect about 6 trades a year.
 - The strategy **loses on most trades** (about 6 in 10 in the backtest) and makes its money from a few big trends. A run of losses is expected, not a sign it's broken.
 - The stop is checked against the live price every 60 seconds. If the price jumps past the stop between two checks, the loss can be bigger than 2%.
 - **Stopping and restarting is safe.** The bot saves its wallet (balance, open trade and stop, past results) to `state.json` after every change, and picks up where it left off when you run `python main.py` again. While it's stopped, nothing watches the stop loss; when it restarts it checks the live price straight away.
 - **To start over with a fresh $1,000,** stop the bot and delete `state.json` (and `trades.csv` if you also want a fresh trade history).
 - If `state.json` gets damaged, the bot refuses to start and says so, rather than quietly wiping your paper record.
-- **No real money** until the paper results prove the strategy works over a long period. See `CLAUDE.md`.
+- **No real money** until the paper trial passes **every** criterion in `TRIAL.md`: at least 12 months, at least 6 trades, results matching the backtest, no net loss, and risk limits kept. Even then, real money is a separate decision (see `CLAUDE.md`).
+- **The trial clock starts** the first time you run `python main.py`, and is saved in `state.json`. Restarts don't reset it; deleting `state.json` does.

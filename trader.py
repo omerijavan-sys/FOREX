@@ -63,6 +63,8 @@ class PaperTrader:
         self.state_file = state_file
         # True if we picked up where a previous run left off
         self.resumed = False
+        # When the paper trial started (set on the first save; see TRIAL.md)
+        self.started_at = None
         # If there's a saved wallet from a previous run, load it
         if state_file and os.path.exists(state_file):
             self._load_state()
@@ -81,6 +83,7 @@ class PaperTrader:
             self.position = saved["position"]
             self.closed_pnls = [float(p) for p in saved["closed_pnls"]]
             self.last_acted_candle = saved.get("last_acted_candle")
+            self.started_at = saved.get("started_at")
         except (OSError, ValueError, KeyError, TypeError) as error:
             # Don't silently start over: that would quietly throw away the paper record
             raise ValueError(f"{self.state_file} is damaged ({error}). Fix it, or delete it to start "
@@ -93,6 +96,9 @@ class PaperTrader:
         # Backtests don't use a state file
         if not self.state_file:
             return
+        # The very first save marks the start of the paper trial
+        if self.started_at is None:
+            self.started_at = self._now()
         # Everything needed to continue exactly where we left off
         saved = {
             "starting_balance": self.starting_balance,
@@ -100,6 +106,7 @@ class PaperTrader:
             "position": self.position,
             "closed_pnls": self.closed_pnls,
             "last_acted_candle": self.last_acted_candle,
+            "started_at": self.started_at,
             "saved_at": self._now(),
         }
         # Write to a temporary file first, then swap it in: if the computer crashes mid-write,
