@@ -44,7 +44,7 @@ The online bot runs on Netlify, so it keeps going when your computer is off. It'
 
 **Backtest page:** the dashboard's **"Backtest last 30 days"** button opens https://prime-trader-paper.netlify.app/backtest. Press **Run backtest** and it runs the live rules over the last 30 days of Binance 15-minute candles, starting from $1,000. It shows the final balance, total trades, win rate, best and worst trade, and the last 10 trades, and says plainly whether the strategy lost money. It uses the live bot's own code (`web/src/backtest.mts` calls the same `runTick`), and it never touches the live wallet.
 
-**Strategy V2 (candidate, not live):** `web/src/v2/`. It uses 1-hour candles, only buys when the price is above EMA 200, buys on an EMA 9/21 cross up with RSI 45–65, waits 4 hours after a losing trade, and puts 25% of the balance into each trade. Stop (−1.5%) and target (+3%) are the same as V1. The backtest page's **Compare V1 vs V2** button runs both on the same last 30 days. The live bot still runs V1.
+**Strategy V2 (candidate, not live):** `web/src/v2/`. It uses 1-hour candles, only buys when the price is above EMA 200, buys on an EMA 9/21 cross up with RSI 45–65, waits 4 hours after a losing trade, and puts 25% of the balance into each trade. Stop (−1.5%) and target (+3%) are the same as V1. The backtest page's **Compare V1 vs V2** button runs both on the same last 30 days. For longer periods, with a month-by-month view of V2, run `node scripts/compare.mts 180 365` from `web/`. The live bot still runs V1.
 
 The trial report also replays that code over the trial dates to check the live trades. To backtest from the command line (Node 22 or newer), run this from `web/`:
 
