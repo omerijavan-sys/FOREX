@@ -81,6 +81,14 @@
   .meter .mark { position: absolute; top: -4px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: var(--ink); }
   .meterLabels { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
   .closeness { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: var(--grey-bg); font-weight: 600; }
+  .health { border-left: 6px solid var(--muted); }
+  .health.green { border-left-color: var(--green); } .health.red { border-left-color: var(--red); }
+  .hbadge { font-weight: 800; padding: 4px 10px; border-radius: 8px; font-size: 14px; }
+  .hbadge.green { background: var(--green-bg); color: var(--green); } .hbadge.red { background: var(--red-bg); color: var(--red); }
+  .hgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 12px 0; }
+  @media (max-width: 760px) { .hgrid { grid-template-columns: repeat(2, 1fr); } }
+  .hgrid .label { color: var(--muted); font-size: 13px; } .hgrid .value { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .small { font-size: 13px; }
   .YES { background: var(--green-bg); color: var(--green); } .NO { background: var(--grey-bg); color: var(--muted); }
 </style>
 </head>
@@ -99,7 +107,6 @@
       <div class="state" id="state"><span class="dot"></span><span id="stateText">Loading…</span></div>
       <div class="sub" id="stateSub"></div>
       <div class="sub" id="lastCheck"></div>
-      <div id="health"></div>
     </div>
     <div id="buttons"></div>
   </section>
@@ -111,6 +118,23 @@
     <div class="kpi"><div class="label">Next trigger</div><div class="value" id="trigger">–</div><div class="note" id="triggerNote"></div></div>
   </section>
   <div style="height:16px"></div>
+
+  <section class="card health" id="healthCard">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <h2 style="margin:0">Health check</h2><span class="hbadge" id="hBadge">–</span>
+    </div>
+    <div class="hgrid">
+      <div><div class="label">Last run</div><div class="value" id="hLast">–</div><div class="muted small" id="hLastAgo"></div></div>
+      <div><div class="label">Next run</div><div class="value" id="hNext">–</div><div class="muted small" id="hNextIn"></div></div>
+      <div><div class="label">Last BTC price fetched</div><div class="value" id="hPrice">–</div><div class="muted small" id="hPriceAt"></div></div>
+      <div><div class="label">Errors, last 24 hours</div><div class="value" id="hErrCount">–</div><div class="muted small" id="hTelegram"></div></div>
+    </div>
+    <div id="hProblems"></div>
+    <div class="scroll" id="hErrWrap" hidden><table>
+      <thead><tr><th>Time (UTC)</th><th>Error</th></tr></thead>
+      <tbody id="hErrors"></tbody>
+    </table></div>
+  </section>
 
   <section class="card">
     <h2>Signal check · V4-C RSI pullback · 1-hour candles</h2>
@@ -152,12 +176,21 @@
   </section>
 
   <section class="card">
-    <h2>Trades</h2>
+    <h2>Trade log · every paper trade in this trial</h2>
     <div class="scroll"><table>
-      <thead><tr><th>Time (UTC)</th><th>Action</th><th class="num">Price</th><th class="num">BTC</th><th class="num">P&amp;L</th><th class="num">Cash after</th><th>Reason</th></tr></thead>
+      <thead><tr><th>Entry (UTC)</th><th class="num">Entry price</th><th>Exit (UTC)</th><th class="num">Exit price</th><th>Exit reason</th><th class="num">Profit / loss</th><th class="num">Balance after</th></tr></thead>
       <tbody id="trades"></tbody>
     </table></div>
     <footer>Download: <a href="/api/trades.csv">trades.csv</a> · <a href="/api/state.json">state.json</a> (same format as the Python bot's files)</footer>
+  </section>
+
+  <section class="card">
+    <h2>Daily summary · one line per day, trade or no trade</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Day (UTC)</th><th class="num">BTC</th><th class="num">EMA 200</th><th class="num">RSI</th><th>State</th><th class="num">Account</th></tr></thead>
+      <tbody id="daily"></tbody>
+    </table></div>
+    <footer>Download: <a href="/api/daily.csv">daily.csv</a> (every day since the trial started)</footer>
   </section>
 
   <section class="card">
@@ -205,6 +238,31 @@ function pillRow(label, status, detail) {
   return tr
 }
 
+function renderHealth(h) {
+  const green = h.status === "green"
+  $("healthCard").className = "card health " + h.status
+  $("hBadge").className = "hbadge " + h.status
+  $("hBadge").textContent = green ? "● HEALTHY" : "● PROBLEM"
+  const ago = minutesSince(h.last_tick_at)
+  $("hLast").textContent = h.last_tick_at ? h.last_tick_at.slice(11, 19) + " UTC" : "never"
+  $("hLastAgo").textContent = ago == null ? "" : ago <= 0 ? "just now" : `${ago} min ago`
+  $("hNext").textContent = h.next_tick_at.slice(11, 16) + " UTC"
+  const inMin = Math.max(0, Math.round((Date.parse(h.next_tick_at.replace(" ", "T") + "Z") - Date.now()) / 60000))
+  $("hNextIn").textContent = `in about ${inMin} min (every 5 minutes)`
+  $("hPrice").textContent = h.last_price == null ? "–" : usd(h.last_price)
+  $("hPriceAt").textContent = h.last_price_at ? `5-min close at ${h.last_price_at.slice(11, 16)} UTC` : ""
+  $("hErrCount").textContent = String(h.errors_24h.length)
+  $("hErrCount").className = "value " + (h.errors_24h.length ? "neg" : "pos")
+  $("hTelegram").textContent = `Telegram alerts: ${h.telegram}` + (h.last_alert && h.last_alert.error && h.telegram === "set" ? ` · last alert failed: ${h.last_alert.error}` : "")
+  $("hProblems").replaceChildren(...h.problems.map((p) => { const x = document.createElement("div"); x.className = "alarm"; x.textContent = p; return x }))
+  if (!green && h.problems.some((p) => p.startsWith("No run"))) {
+    const x = document.createElement("div"); x.className = "warn"; x.textContent = "Check the project's Functions logs on Netlify (Logs → Functions → tick)."
+    $("hProblems").appendChild(x)
+  }
+  $("hErrWrap").hidden = !h.errors_24h.length
+  $("hErrors").replaceChildren(...h.errors_24h.map((e) => cellRow([[e.at], [e.message, "muted"]])))
+}
+
 function render(d) {
   const running = d.control.running
   const started = !!d.report.started_at
@@ -218,16 +276,7 @@ function render(d) {
     : (started ? "Paused: no new trades. An open trade's stop loss and trailing stop are still watched." : "Press the button to start the bot and the 90-day paper trial.")
   $("lastCheck").textContent = sinceTick == null ? "The bot hasn't run yet; it runs every 5 minutes."
     : `Last check ${sinceTick <= 0 ? "just now" : sinceTick + " min ago"}: ${d.health.last_tick_note || ""}`
-  $("health").replaceChildren()
-  if (d.health.last_error) {
-    const w = document.createElement("div"); w.className = "warn"
-    w.textContent = `Last round couldn't reach Binance (${d.health.last_error_at} UTC): ${d.health.last_error}. It retries every 5 minutes.`
-    $("health").appendChild(w)
-  } else if (sinceTick != null && sinceTick > 15) {
-    const w = document.createElement("div"); w.className = "warn"
-    w.textContent = `The bot hasn't checked in for ${sinceTick} minutes (it should every 5). Check the project's Functions logs on Netlify.`
-    $("health").appendChild(w)
-  }
+  renderHealth(d.health)
   const btn = document.createElement("button")
   if (running) {
     btn.className = "secondary"; btn.textContent = "Pause"
@@ -324,13 +373,24 @@ function render(d) {
   $("criteria").replaceChildren(...r.criteria.map((c) => pillRow(c.label, c.status, c.detail)))
   $("alarms").replaceChildren(...r.alarms.map((a) => { const x = document.createElement("div"); x.className = "alarm"; x.textContent = a; return x }))
 
-  // Trades, newest first
-  const rows = [...d.trades].reverse().map((t) => cellRow([
-    [t.time], [t.action], [usd(+t.price), "num"], [(+t.quantity).toFixed(6), "num"],
-    [t.pnl_usd === "" ? "" : signed(+t.pnl_usd) + ` (${t.pnl_pct}%)`, "num " + (t.pnl_usd === "" ? "" : +t.pnl_usd >= 0 ? "pos" : "neg")],
-    [usd(+t.balance_after), "num"], [t.reason, "muted"],
+  // Trade log, newest first: one row per trade, entry to exit
+  const money = (n) => n == null ? "" : signed(n)
+  const rows = d.trade_log.map((t) => cellRow([
+    [t.entry_time || "–"], [usd(t.entry_price), "num"],
+    [t.exit_time || "still open"], [t.exit_price == null ? (m ? usd(m.price) + " now" : "–") : usd(t.exit_price), "num"],
+    [t.exit_reason === "open" ? "open trade" : t.exit_reason, "muted"],
+    [t.pnl_usd == null ? "" : `${money(t.pnl_usd)} (${t.pnl_pct >= 0 ? "+" : ""}${t.pnl_pct.toFixed(2)}%)`, "num " + (t.pnl_usd == null ? "" : t.pnl_usd >= 0 ? "pos" : "neg")],
+    [t.balance_after == null ? "" : usd(t.balance_after), "num"],
   ]))
   $("trades").replaceChildren(...(rows.length ? rows : [cellRow([["No trades yet in this trial. The first buy needs the price above EMA 200, and RSI to dip below 35 then close back above 40 on a 1-hour candle. That can take days or weeks.", "empty", 7]])]))
+
+  // Daily summary, newest first
+  const stateText = { waiting_for_dip: "waiting for RSI < 35", waiting_for_cross: "waiting for cross above 40", in_trade: "in trade" }
+  const days = [...d.daily_log].reverse().map((x) => cellRow([
+    [x.date], [usd(x.price, 0), "num"], [`${usd(x.ema200, 0)} (${x.above_ema200 ? "above" : "below"})`, "num"], [x.rsi.toFixed(1), "num"],
+    [stateText[x.state] + (x.stop ? `, stop ${usd(x.stop, 0)}` : ""), "muted"], [usd(x.equity), "num"],
+  ]))
+  $("daily").replaceChildren(...(days.length ? days : [cellRow([["The first summary is written by the bot's first run of each UTC day.", "empty", 6]])]))
   $("updated").textContent = `Page updated ${new Date().toLocaleTimeString()} · refreshes every minute`
 }
 

@@ -46,6 +46,19 @@ The online bot runs on Netlify, so it keeps going when your computer is off. It'
 - While paused, the bot still sells at the stop or trailing stop. It just doesn't open new trades.
 - Expect long quiet stretches: the backtests made about 15–25 trades a year, and none while the price is below EMA 200.
 
+**Monitoring** (`web/src/monitor.mts`; it records and reports, it never decides a trade):
+- **Health check** on the dashboard: last run, next run, the last BTC price fetched, and errors from the last 24 hours. It's **green** when the bot ran in the last 12 minutes and its last run worked, **red** otherwise.
+- **Trade log:** every paper trade as one row: entry, exit, exit reason, profit/loss and balance after. The raw rows are still in `trades.csv`.
+- **Daily summary:** the first run of each UTC day logs BTC price, EMA 200, RSI, the RSI state and the balance, trade or no trade. It's on the dashboard and in `/api/daily.csv`, and it's also written to the function log.
+- **Telegram alerts** on every buy and sell. They need two Netlify environment variables, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`; neither is in the code. Without them, the bot writes `alert would have sent: ...` to the function log instead. A failed alert never stops the bot.
+
+**Setting up Telegram alerts:**
+1. In Telegram, message **@BotFather**, send `/newbot`, and pick a name and a username ending in `bot`. BotFather replies with a **token** like `123456789:AA...`. Keep it secret.
+2. Open a chat with your new bot and send it any message, such as "hi". A bot can't message you until you've written to it first.
+3. In a browser, open `https://api.telegram.org/bot<TOKEN>/getUpdates`, with your token in place of `<TOKEN>`. Find `"chat":{"id":...}`; that number is your **chat ID**.
+4. In Netlify, go to Project configuration → Environment variables and add `TELEGRAM_BOT_TOKEN` (the token) and `TELEGRAM_CHAT_ID` (the number). Mark the token as a secret.
+5. Redeploy (Deploys → Trigger deploy) so the functions pick up the variables. The dashboard's health check then shows "Telegram alerts: set", and the next buy or sell arrives in Telegram.
+
 **Backtest page:** the dashboard's **"Backtests"** button opens https://prime-trader-paper.netlify.app/backtest. Press **Run backtest** and it runs V1 (the live strategy until 2026-12-16, now retired) over the last 30 days of Binance 15-minute candles, starting from $1,000. It shows the final balance, total trades, win rate, best and worst trade, and the last 10 trades, and says plainly whether the strategy lost money. It uses V1's own code (`web/src/backtest.mts` calls the same `runTick`), and it never touches the live wallet.
 
 **Strategy V2 (tested, never live):** `web/src/v2/`. It uses 1-hour candles, only buys when the price is above EMA 200, buys on an EMA 9/21 cross up with RSI 45–65, waits 4 hours after a losing trade, and puts 25% of the balance into each trade. Stop (−1.5%) and target (+3%) are the same as V1. The backtest page compares both on the same prices over the last **30, 180 and 365 days**, with one button each ("Compare V1 vs V2", "Run 180d", "Run 365d"). Long periods download up to ~150,000 candles in 1,000-candle pages and take about 6 seconds. Results are saved for 15 minutes, so repeat clicks are instant. For longer periods, with a month-by-month view of V2, run `node scripts/compare.mts 180 365` from `web/`.

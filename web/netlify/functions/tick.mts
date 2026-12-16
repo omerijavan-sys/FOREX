@@ -2,14 +2,16 @@
 // whether or not anyone has the dashboard open. PAPER TRADING ONLY: no real money, no orders.
 //
 // Live strategy (Trial 3): V4-C, the RSI pullback on 1-hour candles, 75% of the balance per trade.
-// See src/live.mts.
+// See src/live.mts. Monitoring (src/monitor.mts) only records and reports; it never decides a trade.
 
 import type { Config } from "@netlify/functions"
 import { getStore } from "@netlify/blobs"
 import { getClosedCandles } from "../../src/binance.mts"
 import { LIVE_STRATEGY_ID, LIVE_WINDOW, newLiveState, retireOldState, runLiveTick } from "../../src/live.mts"
+import { alertTrades, dailySummary, dailyText, pruneErrors, recordError, type LiveState } from "../../src/monitor.mts"
 import { stamp, type BotState } from "../../src/trader.mts"
-import { type V4State } from "../../src/v4/tick.mts"
+
+const STEP_MS = 5 * 60_000
 
 export default async () => {
   // "strong" so we always read the latest state and the latest on/off switch
@@ -17,7 +19,9 @@ export default async () => {
   const saved = (await store.get("state", { type: "json" })) as BotState | null
   const control = ((await store.get("control", { type: "json" })) as { running?: boolean } | null) ?? {}
   const now = new Date()
-  let state: V4State
+  // Telegram settings come from Netlify environment variables, never from the code
+  const telegram = { token: Netlify.env.get("TELEGRAM_BOT_TOKEN") || undefined, chatId: Netlify.env.get("TELEGRAM_CHAT_ID") || undefined }
+  let state: LiveState
 
   try {
     // The price this round trades at: the close of the 5-minute candle that just finished
@@ -32,26 +36,45 @@ export default async () => {
       await store.setJSON(`archive/${saved.strategy ?? "breakout-20d"}-${stamp(now).replace(/\D/g, "")}`, archived)
       state = fresh
     } else {
-      state = (saved as V4State | null) ?? newLiveState()
+      state = (saved as LiveState | null) ?? newLiveState()
     }
 
+    // The trading round itself (unchanged strategy)
+    const before = state.trades.length
     state.last_tick_note = runLiveTick(state, control.running === true, candles, bar.close, now)
     state.last_error = null
+    state.last_price = bar.close
+    state.last_price_at = stamp(new Date(bar.time + STEP_MS))
+
+    // Monitoring: an alert for each new trade, and one summary per UTC day. It has its own error
+    // handling, so a monitoring problem can never undo this round's trade.
+    try {
+      await alertTrades(state, state.trades.slice(before), telegram, now)
+      const daily = dailySummary(state, candles, bar.close, now)
+      if (daily) console.log(dailyText(daily))
+    } catch (error) {
+      const message = `Monitoring: ${error instanceof Error ? error.message : String(error)}`
+      console.log(message)
+      recordError(state, stamp(now), message)
+    }
   } catch (error) {
     // Binance down or similar: record it and try again in 5 minutes. An old wallet is only
     // archived once both downloads worked (it needs a price to close its trade at).
+    const message = error instanceof Error ? error.message : String(error)
     if (saved && saved.strategy !== LIVE_STRATEGY_ID) {
-      saved.last_error = error instanceof Error ? error.message : String(error)
+      saved.last_error = message
       saved.last_error_at = stamp(now)
       saved.last_tick_at = stamp(now)
       await store.setJSON("state", saved)
-      console.log(saved.last_error)
+      console.log(message)
       return
     }
-    state = (saved as V4State | null) ?? newLiveState()
-    state.last_error = error instanceof Error ? error.message : String(error)
+    state = (saved as LiveState | null) ?? newLiveState()
+    state.last_error = message
     state.last_error_at = stamp(now)
+    recordError(state, stamp(now), message)
   }
+  pruneErrors(state, now.getTime())
   state.last_tick_at = stamp(now)
   state.saved_at = stamp(now)
   // This function is the only writer of "state" (the dashboard only writes "control")

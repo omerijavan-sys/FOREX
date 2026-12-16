@@ -11,9 +11,10 @@ import { createHash, timingSafeEqual } from "node:crypto"
 import { getCandlesRange, getClosedCandles, getCurrentPrice } from "../../src/binance.mts"
 import { LIVE_POSITION_FRACTION, LIVE_STRATEGY_ID, LIVE_WINDOW, newLiveState } from "../../src/live.mts"
 import { PULLBACK_RSI_LOW, PULLBACK_RSI_TRIGGER, pullbackState } from "../../src/v4/entries.mts"
-import { V4_EXITS, type V4State } from "../../src/v4/tick.mts"
+import { V4_EXITS } from "../../src/v4/tick.mts"
+import { type LiveState } from "../../src/monitor.mts"
 import { buildReport, toMs } from "../../src/report.mts"
-import { equity, stamp } from "../../src/trader.mts"
+import { equity, stamp, type TradeRow } from "../../src/trader.mts"
 
 const STEP_MS = 5 * 60_000
 type Control = { running: boolean; changed_at: string | null }
@@ -22,9 +23,9 @@ const store = () => getStore({ name: "bot", consistency: "strong" })
 
 const HOUR_MS = 3_600_000
 
-async function load(): Promise<[V4State, Control]> {
+async function load(): Promise<[LiveState, Control]> {
   const s = store()
-  let state = ((await s.get("state", { type: "json" })) as V4State | null) ?? newLiveState()
+  let state = ((await s.get("state", { type: "json" })) as LiveState | null) ?? newLiveState()
   // A wallet from an older strategy is archived by the next bot round; until then show a fresh one
   if (state.strategy !== LIVE_STRATEGY_ID) state = newLiveState()
   const control = ((await s.get("control", { type: "json" })) as Control | null) ?? { running: false, changed_at: null }
@@ -109,16 +110,67 @@ async function status(): Promise<Response> {
         wins: state.closed_pnls.filter((p) => p > 0).length,
       },
       trades: state.trades,
-      health: {
-        last_tick_at: state.last_tick_at,
-        last_tick_note: state.last_tick_note,
-        last_error: state.last_error,
-        last_error_at: state.last_error_at,
-      },
+      health: healthOf(state, now),
+      trade_log: roundTrips(state.trades),
+      daily_log: (state.daily_log ?? []).slice(-30),
       report,
     },
     { headers: { "cache-control": "no-store" } },
   )
+}
+
+// Health: green when the bot ran in the last 12 minutes (it runs every 5) and its last round worked
+function healthOf(state: LiveState, now: number) {
+  const lastMs = state.last_tick_at ? toMs(state.last_tick_at) : null
+  const minutesSince = lastMs == null ? null : (now - lastMs) / 60_000
+  const errors24h = (state.error_log ?? []).filter((e) => now - toMs(e.at) < 86_400_000)
+  const problems: string[] = []
+  if (minutesSince == null) problems.push("The bot hasn't run yet")
+  else if (minutesSince > 12) problems.push(`No run for ${Math.round(minutesSince)} minutes (it should run every 5)`)
+  if (state.last_error) problems.push(`The last run failed: ${state.last_error}`)
+  const telegramSet = !!(Netlify.env.get("TELEGRAM_BOT_TOKEN") && Netlify.env.get("TELEGRAM_CHAT_ID"))
+  return {
+    status: problems.length ? "red" : "green",
+    problems,
+    last_tick_at: state.last_tick_at,
+    last_tick_note: state.last_tick_note,
+    // Netlify runs it at every 5-minute mark (UTC), usually a few seconds after
+    next_tick_at: stamp(new Date(Math.floor(now / STEP_MS) * STEP_MS + STEP_MS)),
+    last_price: state.last_price ?? null,
+    last_price_at: state.last_price_at ?? null,
+    last_error: state.last_error,
+    last_error_at: state.last_error_at,
+    errors_24h: errors24h.slice().reverse(),
+    telegram: telegramSet ? "set" : "not set (alerts are only logged)",
+    last_alert: (state.alert_log ?? []).at(-1) ?? null,
+  }
+}
+
+// Every trade as one row: entry, exit (or still open), reason, P&L and balance after
+function roundTrips(rows: TradeRow[]) {
+  const out: Record<string, unknown>[] = []
+  let open: TradeRow | null = null
+  for (const r of rows) {
+    if (r.action === "BUY") { open = r; continue }
+    out.push({
+      entry_time: open?.time ?? null, entry_price: open ? +open.price : null, quantity: +r.quantity, entry_reason: open?.reason ?? null,
+      exit_time: r.time, exit_price: +r.price, exit_reason: r.reason,
+      pnl_usd: +r.pnl_usd, pnl_pct: +r.pnl_pct, balance_after: +r.balance_after,
+    })
+    open = null
+  }
+  if (open) out.push({ entry_time: open.time, entry_price: +open.price, quantity: +open.quantity, entry_reason: open.reason,
+    exit_time: null, exit_price: null, exit_reason: "open", pnl_usd: null, pnl_pct: null, balance_after: null })
+  return out.reverse() // Newest first
+}
+
+async function dailyFile(): Promise<Response> {
+  const [state] = await load()
+  const cols = ["date", "at", "price", "ema200", "above_ema200", "rsi", "state", "balance", "equity", "stop"] as const
+  const lines = [cols.join(","), ...(state.daily_log ?? []).map((d) => cols.map((c) => String(d[c] ?? "")).join(","))]
+  return new Response(lines.join("\r\n") + "\r\n", {
+    headers: { "content-type": "text/csv", "content-disposition": 'attachment; filename="daily.csv"' },
+  })
 }
 
 async function setControl(req: Request): Promise<Response> {
@@ -166,10 +218,11 @@ export default async (req: Request) => {
     if (path === "/api/control" && req.method === "POST") return await setControl(req)
     if (path === "/api/state.json") return await stateFile()
     if (path === "/api/trades.csv") return await tradesFile()
+    if (path === "/api/daily.csv") return await dailyFile()
     return Response.json({ error: "Not found" }, { status: 404 })
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 })
   }
 }
 
-export const config: Config = { path: ["/api/status", "/api/control", "/api/state.json", "/api/trades.csv"] }
+export const config: Config = { path: ["/api/status", "/api/control", "/api/state.json", "/api/trades.csv", "/api/daily.csv"] }
