@@ -96,6 +96,7 @@ It prints the final balance, number of trades, win rate, biggest loss, max drawd
 | `strategy.py` | Calculates EMA and RSI, and returns BUY / SELL / HOLD |
 | `trader.py` | The fake wallet: balance, stop loss, take profit and the `trades.csv` log |
 | `backtest.py` | Replays the last 30 days of real prices through the same strategy and trader, then prints the results |
+| `experiments.py` | Compares strategy variations fairly: picks the best on the older half of the year, then scores it on the newer half |
 | `trades.csv` | Your trade history, created on the first trade (open it in Excel or Google Sheets) |
 | `PLAN.md` | The original design plan |
 | `CLAUDE.md` | Project rule: paper trading only |
