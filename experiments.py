@@ -4,7 +4,8 @@ experiments.py - fairly compares variations of our strategy on the last 365 days
 PAPER ONLY: replays history with fake money. The live bot (strategy.py) is NOT changed.
 
 Run it with:
-    python experiments.py
+    python experiments.py          # last 365 days
+    python experiments.py 1095     # last 3 years (any number of days)
 
 How it stays fair (avoids "fitting the past"):
     1. The year is split in two: TRAIN (older half) and TEST (newer half).
@@ -18,6 +19,7 @@ and the same stop loss / take profit handling as backtest.py.
 import contextlib  # To hide the trader's per-trade printing while experiments run
 import io          # (goes with the above: a place to throw away printed text)
 import os          # For os.devnull: a "file" that discards everything written to it
+import sys         # To read the number of days typed after "python experiments.py"
 
 import backtest                          # Reuses its downloader and its time formatting
 from strategy import get_signal, ema     # The live strategy, and the EMA helper
@@ -102,6 +104,9 @@ def load(interval):
 
 
 if __name__ == "__main__":
+    # If a number was typed after the file name, use it as the number of days
+    if len(sys.argv) > 1:
+        DAYS = int(sys.argv[1])
     print(f"Downloading {DAYS} days of 1h and 4h BTC/USDT candles...")
     data = {iv: load(iv) for iv in ("1h", "4h")}
 
@@ -135,6 +140,31 @@ if __name__ == "__main__":
     for v, train, test in results:
         print(f"{v['name']:36} | {summary(train)} | {summary(test)}")
     print("=" * 92)
+
+    # Year-by-year view: each block of 365 days on its own, with a fresh $1000
+    years = DAYS // 365
+    if years >= 2:
+        span = (c1[-1]["time"] - c1[WARMUP]["time"]) / years
+        edges = [c1[WARMUP]["time"] + int(k * span) for k in range(years)] + [c1[-1]["time"] + 1]
+        print("\nYear by year (fresh $1000 each year):")
+        print(f"{'':36} | " + " | ".join(f"{backtest.as_text(edges[k])[:7]} to {backtest.as_text(edges[k + 1] - 1)[:7]}" for k in range(years)))
+        bcl = data["1h"]
+        moves = []
+        for k in range(years):
+            a = next(i for i, c in enumerate(bcl) if c["time"] >= edges[k])
+            b = max(i for i, c in enumerate(bcl) if c["time"] < edges[k + 1])
+            moves.append(f"BTC {(bcl[b]['close'] / bcl[a]['close'] - 1) * 100:+6.1f}%".ljust(20))
+        print(f"{'(BTC price move)':36} | " + " | ".join(moves))
+        for v in VARIANTS:
+            candles = data[v["interval"]]
+            cells = []
+            for k in range(years):
+                a = next(i for i, c in enumerate(candles) if c["time"] >= edges[k])
+                b = max(i for i, c in enumerate(candles) if c["time"] < edges[k + 1]) + 1
+                with contextlib.redirect_stdout(io.StringIO()):
+                    t = simulate(candles, v, a, b)
+                cells.append(f"{(t.balance / STARTING_BALANCE - 1) * 100:+6.1f}% ({len(t.closed_pnls):3d} tr)".ljust(20))
+            print(f"{v['name']:36} | " + " | ".join(cells))
 
     # Pick the winner using TRAIN results only
     best_v, best_train, best_test = max(results, key=lambda r: r[1].balance)
