@@ -34,7 +34,7 @@ function toCandle(k: any[]): Candle & { closeTime: number } {
   return { time: k[0], open: +k[1], high: +k[2], low: +k[3], close: +k[4], closeTime: k[6] }
 }
 
-const INTERVAL_MS: Record<string, number> = { "5m": 300_000, "15m": 900_000 }
+const INTERVAL_MS: Record<string, number> = { "5m": 300_000, "15m": 900_000, "1h": 3_600_000 }
 
 // The last `count` FINISHED candles of this size, oldest first. A candle still forming is left out.
 export async function getClosedCandles(interval: "5m" | "15m", count: number, nowMs = Date.now()): Promise<Candle[]> {
@@ -47,7 +47,7 @@ export async function getClosedCandles(interval: "5m" | "15m", count: number, no
 
 // Every finished candle of this size from startMs (its open time) until nowMs, oldest first.
 // Binance gives at most 1000 candles per request, so the pages are fetched side by side.
-export async function getCandlesRange(interval: "5m" | "15m", startMs: number, nowMs: number): Promise<Candle[]> {
+export async function getCandlesRange(interval: "5m" | "15m" | "1h", startMs: number, nowMs: number): Promise<Candle[]> {
   const step = INTERVAL_MS[interval]
   const first = Math.ceil(startMs / step) * step
   const pageStarts: number[] = []

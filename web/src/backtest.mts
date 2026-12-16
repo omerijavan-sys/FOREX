@@ -6,9 +6,11 @@
 // away from the live bot.
 
 import { getCandlesRange } from "./binance.mts"
-import { INTERVAL_MS, WINDOW } from "./strategy.mts"
+import { INTERVAL_MS, WINDOW, type Candle } from "./strategy.mts"
 import { replay } from "./report.mts"
-import { FEE_PCT } from "./trader.mts"
+import { FEE_PCT, type BotState } from "./trader.mts"
+import { replayV2 } from "./v2/replay.mts"
+import { INTERVAL_MS as INTERVAL_MS_V2, WINDOW as WINDOW_V2 } from "./v2/strategy.mts"
 
 const STEP_MS = 5 * 60_000
 const DAY_MS = 86_400_000
@@ -49,13 +51,35 @@ export type BacktestResult = {
 
 const EXIT_NAMES: Record<string, string> = { TAKE_PROFIT: "TAKE_PROFIT", STOP_LOSS: "STOP_LOSS" }
 
+// What any replay returns (V1's replay in report.mts, V2's in v2/replay.mts)
+type Replayed = { state: BotState; lastStepMs: number; lastPrice: number; ret: number }
+
+// V1 (the live strategy) over the last `days` days
 export async function runBacktest(days: number, nowMs = Date.now()): Promise<BacktestResult> {
   const from = Math.floor((nowMs - days * DAY_MS) / STEP_MS) * STEP_MS
   const [c15, c5] = await Promise.all([
     getCandlesRange("15m", from - (WINDOW + 2) * INTERVAL_MS, nowMs),
     getCandlesRange("5m", from - STEP_MS, nowMs),
   ])
-  const r = replay(c15, c5, from)
+  return summarize(replay(c15, c5, from), c5, from, days, "This strategy")
+}
+
+// V1 and V2 side by side: same days, same 5-minute prices, same $1000 start, same scoring
+export async function compareV1V2(days: number, nowMs = Date.now()) {
+  const from = Math.floor((nowMs - days * DAY_MS) / STEP_MS) * STEP_MS
+  const [c15, c1h, c5] = await Promise.all([
+    getCandlesRange("15m", from - (WINDOW + 2) * INTERVAL_MS, nowMs),
+    getCandlesRange("1h", from - (WINDOW_V2 + 2) * INTERVAL_MS_V2, nowMs),
+    getCandlesRange("5m", from - STEP_MS, nowMs),
+  ])
+  return {
+    v1: summarize(replay(c15, c5, from), c5, from, days, "V1"),
+    v2: summarize(replayV2(c1h, c5, from), c5, from, days, "V2"),
+  }
+}
+
+// Turn a replay into the numbers and the honest summary the page shows
+function summarize(r: Replayed, c5: Candle[], from: number, days: number, name: string): BacktestResult {
   const start = r.state.starting_balance
 
   // Pair each SELL with the BUY before it
@@ -98,17 +122,18 @@ export async function runBacktest(days: number, nowMs = Date.now()): Promise<Bac
   const money = (n: number) => `$${n.toFixed(2)}`
   let summary: string
   if (verdict === "LOST MONEY") {
-    summary = `This strategy LOST money: ${money(start)} became ${money(final)} (${ret.toFixed(1)}%) over the last ${days} days. ` +
+    summary = `${name} LOST money: ${money(start)} became ${money(final)} (${ret.toFixed(1)}%) over the last ${days} days. ` +
       `Only ${wins} of ${trips.length} trades won (${winRate.toFixed(0)}%), and fees took ${money(fees)}. ` +
       (btc < ret
         ? `BTC itself fell ${Math.abs(btc).toFixed(1)}%, so it lost less than just holding BTC, but it still lost.`
         : `Just holding BTC would have done better (${btc >= 0 ? "+" : ""}${btc.toFixed(1)}%).`)
   } else if (verdict === "MADE MONEY") {
-    summary = `This strategy made money: ${money(start)} became ${money(final)} (+${ret.toFixed(1)}%) over the last ${days} days, ` +
+    summary = `${name} made money: ${money(start)} became ${money(final)} (+${ret.toFixed(1)}%) over the last ${days} days, ` +
       `with ${wins} of ${trips.length} trades winning (${winRate.toFixed(0)}%) after ${money(fees)} of fees. ` +
-      `BTC itself moved ${btc >= 0 ? "+" : ""}${btc.toFixed(1)}%. One good month is not proof: over 90 days and a year this strategy has lost money before.`
+      `BTC itself moved ${btc >= 0 ? "+" : ""}${btc.toFixed(1)}%.` +
+      (trips.length < 20 ? ` Only ${trips.length} trades: too few to tell skill from luck.` : ` One good month is not proof on its own.`)
   } else {
-    summary = `This strategy roughly broke even over the last ${days} days (${money(final)}), with ${trips.length} trades and ${money(fees)} of fees.`
+    summary = `${name} roughly broke even over the last ${days} days (${money(final)}), with ${trips.length} trades and ${money(fees)} of fees.`
   }
   summary += ` Worst drop from a high point: ${maxDd.toFixed(1)}%.`
 

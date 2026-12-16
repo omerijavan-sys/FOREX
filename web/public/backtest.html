@@ -75,6 +75,27 @@
     <div><button id="run">▶ Run backtest</button></div>
   </section>
 
+  <section class="card run">
+    <div>
+      <div style="font-weight:700;font-size:18px">Compare V1 (live) vs Strategy V2 (candidate, not live)</div>
+      <div class="muted">
+        V2: 1-hour candles · buys only when the price is above EMA 200 · EMA 9/21 cross up with RSI 45–65 ·
+        no buys for 4 hours after a losing trade · 25% of the balance per trade · same −1.5% stop and +3% target.
+        Same last 30 days, same prices, same $1,000 start.
+      </div>
+    </div>
+    <div><button id="compare">⇄ Compare V1 vs V2</button></div>
+  </section>
+
+  <section class="card" id="cmp" hidden>
+    <h2>V1 vs V2 · last 30 days</h2>
+    <div class="scroll"><table>
+      <thead><tr><th></th><th class="num">V1 (live)</th><th class="num">V2 (candidate)</th></tr></thead>
+      <tbody id="cmpRows"></tbody>
+    </table></div>
+    <p id="cmpNote" style="margin-bottom:0"></p>
+  </section>
+
   <div id="error" class="error" hidden></div>
 
   <section id="results" hidden>
@@ -152,6 +173,56 @@ function render(r) {
     `when the price moves between 5-minute checks.` +
     (r.open_trade ? ` One trade (bought ${r.open_trade.bought_at.slice(0, 16)} at ${usd(r.open_trade.buy_price)}) was still open at the end and is counted at the last price.` : "")
   $("results").hidden = false
+}
+
+const row = (label, a, b, classes = ["", ""]) => {
+  const tr = document.createElement("tr")
+  for (const [text, cls] of [[label, ""], [a, "num " + classes[0]], [b, "num " + classes[1]]]) {
+    const td = document.createElement("td"); td.textContent = text; if (cls) td.className = cls; tr.appendChild(td)
+  }
+  return tr
+}
+const tone = (n) => (n < -0.05 ? "neg" : n > 0.05 ? "pos" : "")
+
+function renderCompare({ v1, v2 }) {
+  const trade = (t) => (t ? signedUsd(t.pnl_usd) : "–")
+  $("cmpRows").replaceChildren(
+    row("Final balance", usd(v1.final_balance), usd(v2.final_balance), [tone(v1.return_pct), tone(v2.return_pct)]),
+    row("Return", pct(v1.return_pct), pct(v2.return_pct), [tone(v1.return_pct), tone(v2.return_pct)]),
+    row("Trades", String(v1.total_trades), String(v2.total_trades)),
+    row("Win rate", v1.total_trades ? v1.win_rate_pct.toFixed(0) + "%" : "–", v2.total_trades ? v2.win_rate_pct.toFixed(0) + "%" : "–"),
+    row("Fees", usd(v1.fees_usd), usd(v2.fees_usd)),
+    row("Best trade", trade(v1.best_trade), trade(v2.best_trade)),
+    row("Worst trade", trade(v1.worst_trade), trade(v2.worst_trade)),
+    row("Worst drop", v1.max_drawdown_pct.toFixed(1) + "%", v2.max_drawdown_pct.toFixed(1) + "%"),
+  )
+  // A factual note, not a recommendation
+  let note = `BTC itself: ${pct(v1.btc_change_pct)} over these ${v1.days} days. `
+  if (v2.total_trades === 0)
+    note += "V2 made no trades: the price stayed below EMA 200 whenever a buy signal appeared, so it sat in cash. " +
+      "That protected the money, but it says nothing about whether V2's buys would make money."
+  else if (v2.total_trades < 20)
+    note += `V2 made only ${v2.total_trades} trades, too few to judge it. Remember V2 puts 25% of the balance into each trade, so its gains and losses are about a quarter of V1's for the same moves.`
+  else note += "Remember V2 puts 25% of the balance into each trade, so its gains and losses are about a quarter of V1's for the same moves."
+  $("cmpNote").textContent = note
+  $("cmp").hidden = false
+}
+
+$("compare").onclick = async () => {
+  const btn = $("compare")
+  btn.disabled = true; btn.textContent = "Comparing…"
+  $("error").hidden = true
+  try {
+    const res = await fetch("/api/backtest?days=30&compare=1", { cache: "no-store" })
+    const d = await res.json()
+    if (!res.ok) throw new Error(d.error || res.status)
+    renderCompare(d)
+  } catch (e) {
+    $("error").textContent = "Couldn't run the comparison: " + (e.message || e) + ". Try again in a minute."
+    $("error").hidden = false
+  } finally {
+    btn.disabled = false; btn.textContent = "⇄ Compare again"
+  }
 }
 
 $("run").onclick = async () => {
