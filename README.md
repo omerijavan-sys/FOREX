@@ -48,6 +48,8 @@ The online bot runs on Netlify, so it keeps going when your computer is off. It'
 
 **Strategy V3 (candidate, not live):** `web/src/v3/`. It buys exactly like V2 but exits differently. There's no EMA cross-down exit and no +3% target. Instead it has a −2% stop, and once the price has been +2% above the entry the stop moves to at least break-even, then trails 1.5% below the highest price. The backtest page compares V2 vs V3 over 180 and 365 days, including average win, average loss and biggest win. To try all 27 combinations of V3's exit settings (stop, trail start, trail distance), with an overfitting check, run `node scripts/sweep_v3.mts` from `web/`.
 
+**V4 entry test (not live):** `web/src/v4/`. It compares three entries with identical exits: −2% stop, trailing from +3.5%, 1% trail, 25% position, 4-hour cooldown, and only above EMA 200 on 1-hour candles. The entries are A) EMA 9/21 cross + RSI 45–65, B) 20-hour breakout + RSI < 70, and C) RSI pullback below 35, then back above 40. To run it, use `node scripts/compare_v4.mts` from `web/`.
+
 The trial report also replays that code over the trial dates to check the live trades. To backtest from the command line (Node 22 or newer), run this from `web/`:
 
 ```bash

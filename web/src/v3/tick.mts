@@ -35,7 +35,7 @@ export type V3State = BotState & {
   params?: V3Params // Exit settings; V3_DEFAULTS when missing
 }
 
-function buyV3(state: V3State, price: number, reason: string, now: Date): string {
+export function buyV3(state: V3State, price: number, reason: string, now: Date): string {
   if (!(price > 0) || state.position) return "Ignored BUY"
   const spend = state.balance * POSITION_FRACTION
   if (spend < 1) return `Ignored BUY: balance too low ($${state.balance.toFixed(2)})`
@@ -54,7 +54,7 @@ function buyV3(state: V3State, price: number, reason: string, now: Date): string
 
 // Move the stop up if the price made a new high, then sell if the price is at or below the stop.
 // Returns "STOP_LOSS" (the initial -2% stop), "TRAILING_STOP" (break-even or trailing) or null.
-function checkExitsV3(state: V3State, price: number, now: Date): string | null {
+export function checkExitsV3(state: V3State, price: number, now: Date): string | null {
   const pos = state.position
   if (!pos) return null
   const p = state.params ?? V3_DEFAULTS
