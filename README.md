@@ -2,7 +2,9 @@
 
 > **PAPER MODE ONLY.** Fake money, real prices. This bot never places a real order and needs no API key.
 
-**Strategy: 20-day breakout on daily candles.** Every 60 seconds the bot:
+> **Two bots, two strategies.** The **online bot** (dashboard below) runs the current paper trial with **EMA 9/21 + RSI 14 on 15-minute candles**. The **Python bot** described next (`python main.py`) still uses the 20-day breakout.
+
+**Python bot strategy: 20-day breakout on daily candles.** Every 60 seconds the bot:
 1. Gets the live BTC/USDT price and the last 100 **daily** candles from Binance's public API.
 2. Checks the open trade's stop loss against the **live** price.
 3. When a new daily candle has finished (every day at 00:00 UTC), checks the breakout rules and makes a pretend trade with a **$1,000 fake balance** if there's a signal. It acts at most once per day.
@@ -10,21 +12,55 @@
 
 **Why this strategy?** The first strategy (EMA 9/21 + RSI) lost money in every test: −88% in 30 days on 1-minute candles, and −28% over a year on 1-hour candles. That includes 2024, when BTC rose 151%. This breakout made **+101% over about 6 years** in `trend_test.py`, with a worst drop of about 15%. That's evidence, not proof, which is why it's being paper traded first.
 
-## The online bot (recommended for the trial)
+## The online bot (runs the current paper trial)
 
 **Dashboard: https://prime-trader-paper.netlify.app**
 
-The same bot also runs online, so it keeps going when your computer is off. It's in the `web/` folder and hosted free on Netlify:
+The online bot runs on Netlify, so it keeps going when your computer is off. It's in the `web/` folder.
 
-- A scheduled function checks the price every **5 minutes**, 24/7, and saves the fake wallet in Netlify Blobs storage.
-- The dashboard shows the status, wallet, trial criteria and every trade. It refreshes every minute.
-- **"Keep it running"** starts the bot (anyone with the link can press it). **"Pause"** asks for a password, so a stranger can't stop your trial. The password is the `CONTROL_PASSWORD` environment variable in Netlify (Project configuration → Environment variables); change it there, then redeploy.
-- While paused, the bot still sells if the stop loss is hit. It just doesn't open new trades.
-- The download links give `state.json` and `trades.csv` in the same format as the Python bot, so `python trial_report.py` works on them.
-- It's a line-by-line TypeScript copy of the Python code (`web/src/`). It made the identical 34 trades over the 6-year backtest.
-- **To redeploy** after a change: from `web/`, run `npx netlify deploy --prod` (after `npx netlify login` and `npx netlify link`). The saved wallet survives redeploys.
+> **It uses a different strategy from the Python bot.** Online: **EMA 9/21 + RSI 14 on 15-minute candles** (Trial 2, see `TRIAL.md`). The Python bot (`main.py`) still runs the 20-day breakout.
 
-Don't run the Python bot and the online bot as the same trial. They keep separate wallets.
+**Strategy (online):**
+- **Buy:** EMA 9 crosses above EMA 21 on a finished 15-minute candle, with RSI 14 between 40 and 65.
+- **Sell:** EMA 9 crosses below EMA 21, or the price hits the **−1.5% stop loss** or the **+3% take profit**.
+- Each trade uses the whole $1,000 balance. 0.1% fees on every buy and sell.
+
+**How it works:**
+- A scheduled function runs every **5 minutes**, 24/7. Each round it:
+  1. takes the close of the 5-minute candle that just finished as the price;
+  2. checks the stop loss and take profit;
+  3. acts on a new 15-minute candle's signal, at most once per candle.
+
+  The fake wallet is saved in Netlify Blobs storage.
+- The dashboard shows:
+  - the status and wallet
+  - **EMA 9, EMA 21 and RSI 14**
+  - **how close a buy signal is**: the gap between the EMAs, and where RSI sits against the 40–65 buy zone
+  - the trial criteria and every trade
+
+  It refreshes every minute.
+- **"Keep it running"** starts the bot. Anyone with the link can press it. **"Pause"** asks for a password, so a stranger can't stop your trial. The password is the `CONTROL_PASSWORD` environment variable in Netlify (Project configuration → Environment variables). To change it, edit it there, then redeploy.
+- While paused, the bot still sells at the stop or target. It just doesn't open new trades.
+
+**Backtest:** the trial report replays the bot's own code over the trial dates to check the live trades. To backtest the past yourself (Node 22 or newer), run this from `web/`:
+
+```bash
+npm install
+```
+
+```bash
+node scripts/backtest.mts 30
+```
+
+Expect it to lose. On the 30 days before the trial it made −20.3% (64 trades, 20% won). Over a year it made −88.8%.
+
+**To redeploy** after a change, run this from `web/`, after `npx netlify login` and `npx netlify link`:
+
+```bash
+npx netlify deploy --prod
+```
+
+The saved wallet survives redeploys.
 
 ## How to run it on your computer
 
@@ -138,7 +174,7 @@ It prints the final balance, number of trades, win rate, biggest loss, max drawd
 | `TRIAL.md` | **The paper trial's pass criteria**, fixed before the trial started: what counts as "proven" |
 | `PLAN.md` | The original design plan |
 | `CLAUDE.md` | Project rule: paper trading only |
-| `web/` | The online version: dashboard (`public/`), scheduled bot and API (`netlify/functions/`), and the TypeScript copy of the strategy and trader (`src/`) |
+| `web/` | The online bot (EMA/RSI on 15-minute candles): dashboard (`public/`), scheduled bot and API (`netlify/functions/`), strategy, wallet and trial report (`src/`), backtest (`scripts/backtest.mts`) |
 
 ## Troubleshooting
 

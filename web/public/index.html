@@ -60,6 +60,16 @@
   footer { color: var(--muted); font-size: 13px; margin-top: 8px; }
   a { color: var(--blue); }
   .scroll { overflow-x: auto; }
+  .ind { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 12px; }
+  .ind .label { color: var(--muted); font-size: 13px; }
+  .ind .value { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  @media (max-width: 480px) { .ind .value { font-size: 16px; } }
+  .meter { position: relative; height: 8px; border-radius: 4px; background: var(--grey-bg); margin: 4px 0 2px; }
+  .meter .band { position: absolute; left: 40%; width: 25%; top: 0; bottom: 0; background: var(--green-bg); border-left: 2px solid var(--green); border-right: 2px solid var(--green); }
+  .meter .mark { position: absolute; top: -4px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: var(--ink); }
+  .meterLabels { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+  .closeness { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: var(--grey-bg); font-weight: 600; }
+  .YES { background: var(--green-bg); color: var(--green); } .NO { background: var(--grey-bg); color: var(--muted); }
 </style>
 </head>
 <body>
@@ -88,6 +98,22 @@
   <div style="height:16px"></div>
 
   <section class="card">
+    <h2>Signal check · 15-minute candles</h2>
+    <div class="ind">
+      <div><div class="label">EMA 9</div><div class="value" id="ema9">–</div></div>
+      <div><div class="label">EMA 21</div><div class="value" id="ema21">–</div></div>
+      <div><div class="label">RSI 14</div><div class="value" id="rsi">–</div></div>
+    </div>
+    <div class="meter" aria-hidden="true"><span class="band"></span><span class="mark" id="rsiMark"></span></div>
+    <div class="meterLabels" aria-hidden="true"><span>0</span><span>40 ← buy zone → 65</span><span>100</span></div>
+    <div class="scroll"><table>
+      <thead><tr><th>Needed for a buy</th><th>Now</th><th>Details</th></tr></thead>
+      <tbody id="checks"></tbody>
+    </table></div>
+    <div class="closeness" id="closeness"></div>
+  </section>
+
+  <section class="card">
     <h2>Paper trial · pass criteria (TRIAL.md)</h2>
     <div class="verdict" id="verdict">–</div>
     <div class="scroll"><table>
@@ -103,17 +129,18 @@
       <thead><tr><th>Time (UTC)</th><th>Action</th><th class="num">Price</th><th class="num">BTC</th><th class="num">P&amp;L</th><th class="num">Cash after</th><th>Reason</th></tr></thead>
       <tbody id="trades"></tbody>
     </table></div>
-    <footer>Download: <a href="/api/trades.csv">trades.csv</a> · <a href="/api/state.json">state.json</a> (same format as the Python bot, for <code>trial_report.py</code>)</footer>
+    <footer>Download: <a href="/api/trades.csv">trades.csv</a> · <a href="/api/state.json">state.json</a> (same format as the Python bot's files)</footer>
   </section>
 
   <section class="card">
     <h2>How it works</h2>
     <p class="muted" style="margin:0">
       The bot runs on Netlify's servers every 5 minutes, all day, every day, whether or not this page is open.
-      Strategy: <b>20-day breakout</b> on daily candles. Buy when a day closes above the highest high of the previous 20 days;
-      sell when a day closes below the lowest low of the previous 10 days, or at a stop 2× the typical daily range below the entry.
-      Each trade is sized so hitting the stop loses at most 2% of the balance. 0.1% fees on every buy and sell.
-      Expect about 6 trades a year. While <b>paused</b>, it makes no new trades, but still sells an open trade if it hits its stop.
+      Strategy: <b>EMA 9/21 crossover + RSI 14</b> on 15-minute candles. Buy when EMA 9 crosses above EMA 21 and RSI is between 40 and 65.
+      Sell when EMA 9 crosses below EMA 21, or at a −1.5% stop loss, or at a +3% take profit. Each round trades at the close of the
+      5-minute candle that just finished, so the backtest can replay exactly the same prices. Each trade uses the whole balance
+      (a 1.5% stop then loses about 1.7% with fees). 0.1% fees on every buy and sell.
+      The backtest made about 2 trades a day. While <b>paused</b>, it makes no new trades, but still sells an open trade at its stop or target.
     </p>
   </section>
   <footer id="updated"></footer>
@@ -157,7 +184,7 @@ function render(d) {
   $("stateText").textContent = running ? "Running" : (started ? "Paused" : "Not started yet")
   $("stateSub").textContent = running
     ? "Runs every 5 minutes on Netlify, 24/7, even when this page is closed."
-    : (started ? "Paused: no new trades. An open trade's stop loss is still watched." : "Press the button to start the bot and the 12-month paper trial.")
+    : (started ? "Paused: no new trades. An open trade's stop loss and take profit are still watched." : "Press the button to start the bot and the 30-day paper trial.")
   $("lastCheck").textContent = sinceTick == null ? "The bot hasn't run yet; it runs every 5 minutes."
     : `Last check ${sinceTick <= 0 ? "just now" : sinceTick + " min ago"}: ${d.health.last_tick_note || ""}`
   $("health").replaceChildren()
@@ -183,24 +210,56 @@ function render(d) {
   // KPIs
   const m = d.market, w = d.wallet
   $("price").textContent = m ? usd(m.price) : "–"
-  $("priceNote").textContent = m ? `Last daily close ${usd(m.last_close, 0)} · signal ${m.signal}` : (d.market_error || "")
+  $("priceNote").textContent = m ? `Last 15-min close ${usd(m.last_close, 0)} at ${m.last_close_at.slice(11, 16)} UTC · signal ${m.signal}` : (d.market_error || "")
   $("equity").textContent = usd(w.equity)
   const pnl = w.equity - w.starting_balance
   $("equityNote").textContent = `${signed(pnl)} vs ${usd(w.starting_balance, 0)} start · ${w.closed_trades} trades, ${w.wins} won`
   $("equityNote").className = "note " + (pnl > 0.005 ? "pos" : pnl < -0.005 ? "neg" : "")
   if (w.position) {
     $("position").textContent = `${Number(w.position.quantity).toFixed(5)} BTC`
-    $("positionNote").textContent = `Bought ${usd(w.position.entry_price, 0)} on ${w.position.opened_at.slice(0, 10)} · stop ${usd(w.position.stop_loss, 0)}`
+    $("positionNote").textContent = `Bought ${usd(w.position.entry_price, 0)} at ${w.position.opened_at.slice(5, 16)} UTC · stop ${usd(w.position.stop_loss, 0)} · target ${usd(w.position.take_profit, 0)}`
   } else {
     $("position").textContent = "Cash"
     $("positionNote").textContent = `${usd(w.cash)} in cash, no open trade`
   }
+  const away = (level) => `${level >= m.price ? "+" : "−"}${Math.abs((level / m.price - 1) * 100).toFixed(2)}% away`
   if (m && w.position) {
-    $("trigger").textContent = "Sell < " + usd(m.exit_below, 0)
-    $("triggerNote").textContent = `if a day closes below the 10-day low, or ${usd(w.position.stop_loss, 0)} stop`
+    $("trigger").textContent = "Sell"
+    $("triggerNote").textContent = `at ${usd(w.position.take_profit, 0)} target (${away(w.position.take_profit)}), ${usd(w.position.stop_loss, 0)} stop (${away(w.position.stop_loss)})` +
+      (m.ema9_above ? `, or a 15-min close below ~${usd(m.cross_price, 0)} (EMA cross down)` : "")
+  } else if (m && !m.ema9_above) {
+    $("trigger").textContent = `Buy: ${Math.abs(m.gap_pct).toFixed(2)}% gap`
+    $("triggerNote").textContent = `EMA 9 must climb above EMA 21 (now ${Math.abs(m.gap_pct).toFixed(2)}% below), with RSI 40–65 (now ${m.rsi.toFixed(0)})`
   } else if (m) {
-    $("trigger").textContent = "Buy > " + usd(m.buy_above, 0)
-    $("triggerNote").textContent = `needs a daily close ${(((m.buy_above / m.price) - 1) * 100).toFixed(1)}% above today's price`
+    $("trigger").textContent = "Wait"
+    $("triggerNote").textContent = `EMA 9 is already above EMA 21. A buy needs it to dip below first (a close under ~${usd(m.cross_price, 0)}), then cross back up`
+  }
+
+  // Signal check
+  if (m) {
+    $("ema9").textContent = usd(m.ema9)
+    $("ema21").textContent = usd(m.ema21)
+    $("rsi").textContent = m.rsi.toFixed(1)
+    $("rsiMark").style.left = Math.max(0, Math.min(100, m.rsi)) + "%"
+    const nextIn = Math.max(0, Math.round((Date.parse(m.next_close_at.replace(" ", "T") + "Z") - Date.now()) / 60000))
+    const gap = `EMA 9 is ${Math.abs(m.gap_pct).toFixed(3)}% ${m.ema9_above ? "above" : "below"} EMA 21`
+    const rows = [
+      pillRow("EMA 9 crosses above EMA 21", m.signal === "BUY" ? "YES" : "NO",
+        m.ema9_above ? `${gap}. It has to dip below first, then cross back up.`
+          : `${gap}. The gap usually closes over several candles as the price rises. To cross on the very next candle, BTC would have to close above ${usd(m.cross_price, 0)} (${away(m.cross_price)}).`),
+      pillRow("RSI 14 between 40 and 65", m.rsi_ok ? "YES" : "NO",
+        `RSI is ${m.rsi.toFixed(1)}. It has to be inside 40–65 on the candle where the cross happens.`),
+    ]
+    $("checks").replaceChildren(...rows)
+    let text
+    if (w.position) text = `Holding a trade. It sells at the +3% target, the −1.5% stop, or an EMA cross down.`
+    else if (m.signal === "BUY") text = `BUY signal on the last candle.`
+    else if (!m.ema9_above)
+      text = `How close: EMA 9 is ${Math.abs(m.gap_pct).toFixed(2)}% below EMA 21` +
+        (Math.abs(m.gap_pct) < 0.1 ? " (very close)" : Math.abs(m.gap_pct) < 0.4 ? " (fairly close)" : " (not close)") +
+        `, and RSI is ${m.rsi.toFixed(0)} (${m.rsi_ok ? "inside" : "outside"} 40–65). The bot checks again when the next 15-min candle closes at ${m.next_close_at.slice(11, 16)} UTC, in ${nextIn} min.`
+    else text = `No buy possible on the next candle: EMA 9 must first fall below EMA 21 (a close under ~${usd(m.cross_price, 0)}, ${away(m.cross_price)}). Next candle closes ${m.next_close_at.slice(11, 16)} UTC, in ${nextIn} min.`
+    $("closeness").textContent = text
   }
 
   // Trial report
@@ -217,7 +276,7 @@ function render(d) {
     [t.pnl_usd === "" ? "" : signed(+t.pnl_usd) + ` (${t.pnl_pct}%)`, "num " + (t.pnl_usd === "" ? "" : +t.pnl_usd >= 0 ? "pos" : "neg")],
     [usd(+t.balance_after), "num"], [t.reason, "muted"],
   ]))
-  $("trades").replaceChildren(...(rows.length ? rows : [cellRow([["No trades yet. The first buy needs a daily close above the 20-day high.", "empty", 7]])]))
+  $("trades").replaceChildren(...(rows.length ? rows : [cellRow([["No trades yet. The first buy needs EMA 9 to cross above EMA 21 on a 15-minute candle, with RSI 40–65.", "empty", 7]])]))
   $("updated").textContent = `Page updated ${new Date().toLocaleTimeString()} · refreshes every minute`
 }
 

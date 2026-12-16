@@ -1,55 +1,109 @@
-// strategy.mts - the 20-day breakout strategy, a line-for-line port of strategy.py.
+// strategy.mts - EMA 9/21 crossover + RSI 14 on 15-minute candles (the original PLAN.md strategy).
 //
-// PAPER TRADING ONLY: this file just returns a word and a stop price. It never places an order.
+// PAPER TRADING ONLY: this file just returns a word. It never places an order.
 //
-// Rules (standard textbook settings, fixed before testing, not tuned):
-//   BUY  -> not holding, and today's close is ABOVE the highest high of the previous 20 days
-//   SELL -> holding, and today's close is BELOW the lowest low of the previous 10 days
+// Rules:
+//   BUY  -> EMA 9 crosses ABOVE EMA 21 on the newest finished candle, AND RSI 14 is between 40 and 65
+//   SELL -> EMA 9 crosses BELOW EMA 21 on the newest finished candle
 //   HOLD -> anything else
-//   STOP -> 2 x ATR(20) below the entry (ATR = the typical daily price range over 20 days)
+// The stop loss (-1.5%) and take profit (+3%) are handled by the wallet in trader.mts.
+//
+// The EMA and RSI maths are the same as ema_strategy.py (EMA seeded with the first price,
+// RSI with Wilder's smoothing), so both always give the same numbers.
 
 export type Candle = { time: number; open: number; high: number; low: number; close: number }
 export type Signal = "BUY" | "SELL" | "HOLD"
 
-export const BREAKOUT_DAYS = 20 // Buy when price beats the highest high of this many previous days
-export const EXIT_DAYS = 10 // Sell when price drops below the lowest low of this many previous days
-export const ATR_DAYS = 20 // How many days to average the daily range over
-export const ATR_MULTIPLE = 2 // The stop sits this many "typical daily ranges" below the entry
+export const INTERVAL = "15m" // Candle size the strategy looks at
+export const INTERVAL_MS = 15 * 60_000
+export const EMA_FAST = 9 // Short EMA: reacts quickly to price changes
+export const EMA_SLOW = 21 // Long EMA: reacts slowly and shows the bigger trend
+export const RSI_PERIOD = 14 // How many price changes RSI looks back over
+export const RSI_BUY_MIN = 40 // Don't buy if RSI is below this (momentum too weak)
+export const RSI_BUY_MAX = 65 // Don't buy if RSI is above this (price already ran up a lot)
+export const WINDOW = 100 // The live bot and the backtest both look at the last 100 finished candles
+export const MIN_CANDLES = EMA_SLOW + 1
 
-// We need the previous 20 days plus today, plus one more day for the first ATR range
-export const MIN_CANDLES = Math.max(BREAKOUT_DAYS, ATR_DAYS) + 2
+// EMA value for every price (the first EMA value is the first price)
+export function ema(prices: number[], period: number): number[] {
+  const k = 2 / (period + 1)
+  const out = [prices[0]]
+  for (let i = 1; i < prices.length; i++) out.push(prices[i] * k + out[i - 1] * (1 - k))
+  return out
+}
 
-// Average True Range: the typical daily price range over the last `days` candles
-export function atr(candles: Candle[], days = ATR_DAYS): number {
-  let total = 0
-  for (let k = candles.length - days; k < candles.length; k++) {
-    const { high, low } = candles[k]
-    const prevClose = candles[k - 1].close
-    // The true range also counts overnight jumps: the biggest of these three distances
-    total += Math.max(high - low, Math.abs(high - prevClose), Math.abs(low - prevClose))
+// The newest RSI (0-100), Wilder's method
+export function rsi(prices: number[], period = RSI_PERIOD): number {
+  const changes = prices.slice(1).map((p, i) => p - prices[i])
+  const gains = changes.map((c) => Math.max(c, 0))
+  const losses = changes.map((c) => Math.max(-c, 0))
+  let avgGain = gains.slice(0, period).reduce((a, b) => a + b, 0) / period
+  let avgLoss = losses.slice(0, period).reduce((a, b) => a + b, 0) / period
+  for (let i = period; i < changes.length; i++) {
+    avgGain = (avgGain * (period - 1) + gains[i]) / period
+    avgLoss = (avgLoss * (period - 1) + losses[i]) / period
   }
-  return total / days
+  if (avgGain === 0 && avgLoss === 0) return 50
+  if (avgLoss === 0) return 100
+  return 100 - 100 / (1 + avgGain / avgLoss)
 }
 
-// [highest high of the previous 20 days, lowest low of the previous 10 days],
-// NOT counting the newest candle (the one being judged)
-export function breakoutLevels(candles: Candle[]): [number, number] {
-  const previous20 = candles.slice(-1 - BREAKOUT_DAYS, -1)
-  const previous10 = candles.slice(-1 - EXIT_DAYS, -1)
-  return [Math.max(...previous20.map((c) => c.high)), Math.min(...previous10.map((c) => c.low))]
+export type Indicators = {
+  ema9: number
+  ema21: number
+  prevEma9: number
+  prevEma21: number
+  rsi: number
+  crossedUp: boolean
+  crossedDown: boolean
 }
 
-// "BUY", "SELL" or "HOLD" for the newest finished candle
-export function getSignal(candles: Candle[], holding: boolean): Signal {
-  if (candles.length < MIN_CANDLES) return "HOLD"
-  const close = candles[candles.length - 1].close
-  const [high20, low10] = breakoutLevels(candles)
-  if (!holding && close > high20) return "BUY"
-  if (holding && close < low10) return "SELL"
+export function indicators(closes: number[]): Indicators {
+  const fast = ema(closes, EMA_FAST)
+  const slow = ema(closes, EMA_SLOW)
+  const n = closes.length - 1
+  return {
+    ema9: fast[n],
+    ema21: slow[n],
+    prevEma9: fast[n - 1],
+    prevEma21: slow[n - 1],
+    rsi: rsi(closes),
+    crossedUp: fast[n - 1] <= slow[n - 1] && fast[n] > slow[n],
+    crossedDown: fast[n - 1] >= slow[n - 1] && fast[n] < slow[n],
+  }
+}
+
+// "BUY", "SELL" or "HOLD" for the newest finished candle (closes = oldest first)
+export function getSignal(closes: number[]): Signal {
+  if (closes.length < MIN_CANDLES) return "HOLD"
+  const ind = indicators(closes)
+  if (ind.crossedUp && ind.rsi >= RSI_BUY_MIN && ind.rsi <= RSI_BUY_MAX) return "BUY"
+  if (ind.crossedDown) return "SELL"
   return "HOLD"
 }
 
-// Where to put the stop loss for a trade bought at entryPrice: 2 x ATR below it
-export function stopPrice(candles: Candle[], entryPrice: number): number {
-  return entryPrice - ATR_MULTIPLE * atr(candles)
+// The next candle's close at which EMA 9 and EMA 21 would be exactly equal.
+// A close above it puts EMA 9 above EMA 21; a close below it puts EMA 9 below.
+// (From: newEMA = oldEMA + k * (close - oldEMA), solved for the close where both new EMAs match.)
+export function crossPrice(ema9: number, ema21: number): number {
+  const k9 = 2 / (EMA_FAST + 1)
+  const k21 = 2 / (EMA_SLOW + 1)
+  return (ema21 * (1 - k21) - ema9 * (1 - k9)) / (k9 - k21)
+}
+
+// What the dashboard shows under "How close are we to a signal?"
+export function signalCheck(closes: number[], holding: boolean) {
+  const ind = indicators(closes)
+  const cross = crossPrice(ind.ema9, ind.ema21)
+  return {
+    ema9: ind.ema9,
+    ema21: ind.ema21,
+    gap_pct: ((ind.ema9 - ind.ema21) / ind.ema21) * 100, // + means EMA 9 is above EMA 21
+    rsi: ind.rsi,
+    rsi_ok: ind.rsi >= RSI_BUY_MIN && ind.rsi <= RSI_BUY_MAX,
+    cross_price: cross, // Next close needed to flip EMA 9 to the other side of EMA 21
+    ema9_above: ind.ema9 > ind.ema21,
+    signal: getSignal(closes),
+    holding,
+  }
 }

@@ -8,19 +8,21 @@
 import type { Config } from "@netlify/functions"
 import { getStore } from "@netlify/blobs"
 import { createHash, timingSafeEqual } from "node:crypto"
-import { getCandlesSince, getClosedCandles, getCurrentPrice } from "../../src/binance.mts"
-import { breakoutLevels, getSignal } from "../../src/strategy.mts"
+import { getCandlesRange, getClosedCandles, getCurrentPrice } from "../../src/binance.mts"
+import { INTERVAL_MS, signalCheck, WINDOW } from "../../src/strategy.mts"
 import { buildReport, toMs } from "../../src/report.mts"
-import { equity, newState, stamp, type BotState } from "../../src/trader.mts"
+import { equity, newState, stamp, STRATEGY_ID, type BotState } from "../../src/trader.mts"
 
-const DAY_MS = 86_400_000
+const STEP_MS = 5 * 60_000
 type Control = { running: boolean; changed_at: string | null }
 
 const store = () => getStore({ name: "bot", consistency: "strong" })
 
 async function load(): Promise<[BotState, Control]> {
   const s = store()
-  const state = ((await s.get("state", { type: "json" })) as BotState | null) ?? newState()
+  let state = ((await s.get("state", { type: "json" })) as BotState | null) ?? newState()
+  // A wallet from an older strategy is archived by the next bot round; until then show a fresh one
+  if (state.strategy !== STRATEGY_ID) state = newState()
   const control = ((await s.get("control", { type: "json" })) as Control | null) ?? { running: false, changed_at: null }
   return [state, control]
 }
@@ -41,25 +43,30 @@ async function status(): Promise<Response> {
   let market: Record<string, unknown> | null = null
   let marketError: string | null = null
   try {
-    const candles = await getClosedCandles()
-    price = await getCurrentPrice().catch(() => candles[candles.length - 1].close)
-    const [high20, low10] = breakoutLevels(candles)
+    const candles = await getClosedCandles("15m", WINDOW, now)
+    const newest = candles[candles.length - 1]
+    price = await getCurrentPrice().catch(() => newest.close)
     market = {
       price,
-      last_close: candles[candles.length - 1].close,
-      buy_above: high20,
-      exit_below: low10,
-      signal: getSignal(candles, !!state.position),
+      last_close: newest.close,
+      last_close_at: stamp(new Date(newest.time + INTERVAL_MS)),
+      next_close_at: stamp(new Date(newest.time + 2 * INTERVAL_MS)),
+      ...signalCheck(candles.map((c) => c.close), !!state.position),
     }
   } catch (error) {
     marketError = error instanceof Error ? error.message : String(error)
   }
-  // The trial report replays the backtest over the trial's dates (needs ~45 days before the start)
-  let reportCandles = null
+  // The trial report replays the backtest over the trial's dates: 15-minute candles from 25 hours
+  // before the start (for the indicators), and every 5-minute candle since the start
+  let reportData = null
   if (state.started_at) {
-    reportCandles = await getCandlesSince(toMs(state.started_at) - 45 * DAY_MS, now).catch(() => null)
+    const startMs = toMs(state.started_at)
+    reportData = await Promise.all([
+      getCandlesRange("15m", startMs - (WINDOW + 2) * INTERVAL_MS, now),
+      getCandlesRange("5m", Math.floor(startMs / STEP_MS) * STEP_MS - STEP_MS, now),
+    ]).then(([c15, c5]) => ({ c15, c5 })).catch(() => null)
   }
-  const report = buildReport(state, reportCandles, now, price)
+  const report = buildReport(state, reportData, now, price)
   return Response.json(
     {
       now: stamp(new Date(now)),
@@ -108,8 +115,8 @@ async function setControl(req: Request): Promise<Response> {
 
 async function stateFile(): Promise<Response> {
   const [state] = await load()
-  const { starting_balance, balance, position, closed_pnls, last_acted_candle, started_at, saved_at } = state
-  const body = { starting_balance, balance, position, closed_pnls, last_acted_candle, started_at, saved_at }
+  const { strategy, starting_balance, balance, position, closed_pnls, last_acted_candle, started_at, saved_at } = state
+  const body = { strategy, starting_balance, balance, position, closed_pnls, last_acted_candle, started_at, saved_at }
   return new Response(JSON.stringify(body, null, 2), {
     headers: { "content-type": "application/json", "content-disposition": 'attachment; filename="state.json"' },
   })

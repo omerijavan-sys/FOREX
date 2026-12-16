@@ -1,4 +1,4 @@
-// trader.mts - the fake wallet, a port of trader.py (breakout mode: custom stop, no fixed target).
+// trader.mts - the fake wallet, a port of trader.py: stop loss -1.5%, take profit +3%.
 //
 // PAPER TRADING ONLY: no real money, no orders sent anywhere. Everything is numbers in a saved object.
 // The fields match trader.py's state.json, so /api/state.json and /api/trades.csv work with trial_report.py.
@@ -6,13 +6,19 @@
 export const STARTING_BALANCE = 1000
 export const RISK_PER_TRADE = 0.02 // Never risk losing more than 2% of the balance on one trade
 export const FEE_PCT = 0.001 // Binance charges 0.1% per trade
+export const STOP_LOSS_PCT = 0.015 // Sell if the price falls 1.5% below where we bought
+export const TAKE_PROFIT_PCT = 0.03 // Sell if the price rises 3% above where we bought
+
+// Which strategy this wallet belongs to. A wallet saved by a different strategy is archived, not reused,
+// so each trial's record stays separate.
+export const STRATEGY_ID = "ema9-21-rsi14-15m"
 
 export type Position = {
   entry_price: number
   quantity: number
   cost: number // Total dollars spent, fee included
   stop_loss: number
-  take_profit: number | null // Always null for the breakout strategy
+  take_profit: number | null
   opened_at: string
 }
 
@@ -29,6 +35,7 @@ export type TradeRow = {
 }
 
 export type BotState = {
+  strategy?: string
   starting_balance: number
   balance: number
   position: Position | null
@@ -46,6 +53,7 @@ export type BotState = {
 
 export function newState(): BotState {
   return {
+    strategy: STRATEGY_ID,
     starting_balance: STARTING_BALANCE,
     balance: STARTING_BALANCE,
     position: null,
@@ -66,12 +74,15 @@ export function stamp(date: Date): string {
   return date.toISOString().slice(0, 19).replace("T", " ")
 }
 
-// Open a paper trade. Returns a message, or null if it refused (and why, in the message).
-export function buy(state: BotState, price: number, reason: string, stopPrice: number, now: Date): string {
+// Open a paper trade with a stop 1.5% below and a target 3% above. Returns a message.
+export function buy(state: BotState, price: number, reason: string, now: Date): string {
   if (!(price > 0)) return `Ignored BUY: invalid price ${price}`
   if (state.position) return "Ignored BUY: already holding a position"
+  const stopPrice = price * (1 - STOP_LOSS_PCT)
+  const takeProfit = price * (1 + TAKE_PROFIT_PCT)
   if (!(stopPrice > 0 && stopPrice < price)) return `Ignored BUY: stop ${stopPrice} must be below price ${price}`
-  // Size the trade so falling to the stop loses 2% of the balance, but never spend more than we have
+  // Size the trade so falling to the stop loses 2% of the balance, but never spend more than we have.
+  // With a 1.5% stop that's always the whole balance (2% / 1.5% = 133%, capped at 100%).
   const moneyAtRisk = state.balance * RISK_PER_TRADE
   const stopDistance = (price - stopPrice) / price
   const spend = Math.min(moneyAtRisk / stopDistance, state.balance)
@@ -84,7 +95,7 @@ export function buy(state: BotState, price: number, reason: string, stopPrice: n
     quantity,
     cost: spend,
     stop_loss: stopPrice,
-    take_profit: null,
+    take_profit: takeProfit,
     opened_at: stamp(now),
   }
   state.trades.push({
@@ -97,7 +108,7 @@ export function buy(state: BotState, price: number, reason: string, stopPrice: n
     pnl_pct: "",
     balance_after: state.balance.toFixed(2),
   })
-  return `BUY ${quantity.toFixed(6)} BTC @ $${price.toFixed(2)} ($${spend.toFixed(2)}), stop $${stopPrice.toFixed(2)}: ${reason}`
+  return `BUY ${quantity.toFixed(6)} BTC @ $${price.toFixed(2)} ($${spend.toFixed(2)}), stop $${stopPrice.toFixed(2)}, target $${takeProfit.toFixed(2)}: ${reason}`
 }
 
 // Close the open paper trade
@@ -125,12 +136,18 @@ export function sell(state: BotState, price: number, reason: string, now: Date):
   return `SELL @ $${price.toFixed(2)}, P&L ${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}: ${reason}`
 }
 
-// Sell automatically if the live price has reached the stop loss. Returns "STOP_LOSS" or null.
+// Sell automatically if the price has reached the stop loss or the take profit.
+// Returns "STOP_LOSS", "TAKE_PROFIT" or null.
 export function checkExits(state: BotState, price: number, now: Date): string | null {
-  if (!state.position) return null
-  if (price <= state.position.stop_loss) {
+  const pos = state.position
+  if (!pos) return null
+  if (price <= pos.stop_loss) {
     sell(state, price, "STOP_LOSS", now)
     return "STOP_LOSS"
+  }
+  if (pos.take_profit != null && price >= pos.take_profit) {
+    sell(state, price, "TAKE_PROFIT", now)
+    return "TAKE_PROFIT"
   }
   return null
 }

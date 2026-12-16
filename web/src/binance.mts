@@ -5,7 +5,6 @@ import type { Candle } from "./strategy.mts"
 
 const BASES = ["https://api.binance.com", "https://api.binance.us"]
 const SYMBOL = "BTCUSDT"
-const DAY_MS = 86_400_000
 
 // Which base worked last time (kept while the function stays warm)
 let baseIndex = 0
@@ -35,26 +34,34 @@ function toCandle(k: any[]): Candle & { closeTime: number } {
   return { time: k[0], open: +k[1], high: +k[2], low: +k[3], close: +k[4], closeTime: k[6] }
 }
 
-// The last 100 FINISHED daily candles, oldest first (like data.get_closed_candles)
-export async function getClosedCandles(): Promise<Candle[]> {
-  const raw = await getJSON("/api/v3/klines", { symbol: SYMBOL, interval: "1d", limit: 101 })
+const INTERVAL_MS: Record<string, number> = { "5m": 300_000, "15m": 900_000 }
+
+// The last `count` FINISHED candles of this size, oldest first. A candle still forming is left out.
+export async function getClosedCandles(interval: "5m" | "15m", count: number, nowMs = Date.now()): Promise<Candle[]> {
+  const raw = await getJSON("/api/v3/klines", { symbol: SYMBOL, interval, limit: count + 2 })
   if (!Array.isArray(raw) || raw.length < 2) throw new Error("Unexpected candle data from Binance")
-  // Drop the newest candle: it's still forming
-  return raw.slice(0, -1).map(toCandle).slice(-100)
+  const done = raw.map(toCandle).filter((c) => c.closeTime < nowMs)
+  if (done.length < count) throw new Error(`Binance returned only ${done.length} finished ${interval} candles`)
+  return done.slice(-count)
 }
 
-// Finished daily candles from `startMs` until now (up to ~2.7 years), for the trial report's backtest
-export async function getCandlesSince(startMs: number, nowMs: number): Promise<Candle[]> {
+// Every finished candle of this size from startMs (its open time) until nowMs, oldest first.
+// Binance gives at most 1000 candles per request, so the pages are fetched side by side.
+export async function getCandlesRange(interval: "5m" | "15m", startMs: number, nowMs: number): Promise<Candle[]> {
+  const step = INTERVAL_MS[interval]
+  const first = Math.ceil(startMs / step) * step
+  const pageStarts: number[] = []
+  for (let t = first; t < nowMs; t += 1000 * step) pageStarts.push(t)
+  const pages = await Promise.all(
+    pageStarts.map((t) => getJSON("/api/v3/klines", { symbol: SYMBOL, interval, startTime: t, limit: 1000 })),
+  )
   const out: Candle[] = []
-  let from = startMs
-  while (from < nowMs) {
-    const raw = await getJSON("/api/v3/klines", { symbol: SYMBOL, interval: "1d", startTime: from, limit: 1000 })
-    if (!Array.isArray(raw) || raw.length === 0) break
+  for (const raw of pages) {
+    if (!Array.isArray(raw)) throw new Error("Unexpected candle data from Binance")
     for (const k of raw) {
       const c = toCandle(k)
-      if (c.closeTime <= nowMs) out.push(c) // Only finished candles
+      if (c.closeTime < nowMs && (!out.length || c.time > out[out.length - 1].time)) out.push(c)
     }
-    from = raw[raw.length - 1][0] + DAY_MS
   }
   return out
 }

@@ -1,70 +1,52 @@
-// report.mts - the backtest replay (port of trend_test.run, strategy S2) and the trial report
-// (port of trial_report.py). The criteria are copied from TRIAL.md (fixed 2026-12-16).
+// report.mts - the backtest replay and the trial report (the online version of trial_report.py).
+// The criteria are copied from TRIAL.md (Trial 2, set 2026-12-16 before it started).
 
-import { getSignal, stopPrice, type Candle } from "./strategy.mts"
-import { equity, FEE_PCT, RISK_PER_TRADE, type BotState, type TradeRow } from "./trader.mts"
+import { WINDOW, type Candle } from "./strategy.mts"
+import { runTick } from "./tick.mts"
+import { equity, newState, type BotState, type TradeRow } from "./trader.mts"
 
 const DAY_MS = 86_400_000
-const START = 1000
+const MIN_MS = 60_000
+const STEP_MS = 5 * MIN_MS // The bot runs every 5 minutes
+const CANDLE_MS = 15 * MIN_MS // Strategy candles
 
-// --- Criteria from TRIAL.md (change only as TRIAL.md allows, and keep trial_report.py in step) ---
-const MIN_DAYS = 365
-const MIN_TRADES = 6
-const MATCH_DAYS = 1
+// --- Criteria from TRIAL.md (change only as TRIAL.md allows) ---
+const MIN_DAYS = 30
+const MIN_TRADES = 20
+const MATCH_MINUTES = 15
 const MATCH_PCT_POINTS = 3
 const MAX_LOSS_PCT = 3
 const MAX_DRAWDOWN_PCT = 20
 const FAIL_BALANCE_FRACTION = 0.85
 const FAIL_LOSS_PCT = 5
 
-export type ReplayTrade = { action: "BUY" | "SELL"; time: number; price: number; reason: string; pnl?: number }
+export type ReplayResult = { state: BotState; steps: number; lastStepMs: number; lastPrice: number; ret: number }
 
-// Replay the strategy over candles[start..end-1] with a fresh $1000 (exactly like trend_test.run "S2")
-export function replay(candles: Candle[], start: number, end: number) {
-  const closes = candles.map((c) => c.close)
-  let cash = START, qty = 0, cost = 0
-  let stop: number | null = null
-  const pnls: number[] = []
-  const log: ReplayTrade[] = []
-
-  const sellAt = (price: number, when: number, reason: string) => {
-    const cashBack = qty * price * (1 - FEE_PCT)
-    pnls.push(cashBack - cost)
-    log.push({ action: "SELL", time: when, price, reason, pnl: cashBack - cost })
-    cash += cashBack
-    qty = 0; cost = 0; stop = null
+// Replay the live bot over the past: a fresh $1000 wallet, the SAME runTick the live bot uses,
+// one round per finished 5-minute candle from fromMs onwards.
+// c15 must start at least 100 candles (25 hours) before fromMs; c5 must cover fromMs onwards.
+export function replay(c15: Candle[], c5: Candle[], fromMs: number): ReplayResult {
+  const state = newState()
+  let j = 0 // c15[0..j-1] are the 15-minute candles finished by the current step
+  let steps = 0, lastStepMs = fromMs, lastPrice = 0
+  for (const bar of c5) {
+    const t = bar.time + STEP_MS // The moment this 5-minute candle finished = when the live round runs
+    if (t < fromMs) continue
+    while (j < c15.length && c15[j].time + CANDLE_MS <= t) j++
+    if (j < WINDOW) continue // Not enough history yet
+    runTick(state, true, c15.slice(j - WINDOW, j), bar.close, new Date(t))
+    steps++
+    lastStepMs = t
+    lastPrice = bar.close
   }
-
-  for (let i = start; i < end; i++) {
-    const c = candles[i]
-    const closeTime = c.time + DAY_MS
-    if (qty && stop && c.low <= stop) {
-      sellAt(Math.min(stop, c.open), c.time, "STOP_LOSS")
-    } else {
-      const window = candles.slice(Math.max(0, i - 30), i + 1)
-      const signal = getSignal(window, qty > 0)
-      if (signal === "BUY") {
-        const stopDistance = closes[i] - stopPrice(window, closes[i])
-        const spend = Math.min(cash, (cash * RISK_PER_TRADE) / (stopDistance / closes[i]))
-        cost = spend
-        qty = (spend * (1 - FEE_PCT)) / closes[i]
-        cash -= spend
-        stop = closes[i] - stopDistance
-        log.push({ action: "BUY", time: closeTime, price: closes[i], reason: "BUY" })
-      } else if (signal === "SELL") {
-        sellAt(closes[i], closeTime, "SELL")
-      }
-    }
-  }
-  if (qty) sellAt(closes[end - 1], candles[end - 1].time + DAY_MS, "END")
-  return { final: cash, ret: (cash / START - 1) * 100, trades: pnls.length, log }
+  const ret = (equity(state, lastPrice || null) / state.starting_balance - 1) * 100
+  return { state, steps, lastStepMs, lastPrice, ret }
 }
 
 export function toMs(text: string): number {
   return Date.parse(text.replace(" ", "T") + "Z")
 }
 
-const day = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 
 type Status = "PASS" | "NOT YET" | "FAIL" | "UNKNOWN"
 export type Report = {
@@ -76,11 +58,13 @@ export type Report = {
   alarms: string[]
   verdict: "NOT STARTED" | "IN PROGRESS" | "PASSED" | "FAILED" | "STOP"
   verdict_text: string
-  backtest: { expected: ReplayTrade[]; return_pct: number } | null
+  backtest: { expected: TradeRow[]; return_pct: number } | null
 }
 
-// Build the trial report. `candles` = finished daily candles from ~45 days before the start (or null if offline).
-export function buildReport(state: BotState, candles: Candle[] | null, nowMs: number, price: number | null): Report {
+export type ReportData = { c15: Candle[]; c5: Candle[] }
+
+// Build the trial report. `data` = candles covering the trial (see api.mts), or null if Binance was unreachable.
+export function buildReport(state: BotState, data: ReportData | null, nowMs: number, price: number | null): Report {
   if (!state.started_at) {
     return {
       started_at: null, days: 0, equity: state.balance, return_pct: 0, criteria: [], alarms: [],
@@ -114,34 +98,34 @@ export function buildReport(state: BotState, candles: Candle[] | null, nowMs: nu
   let problems: string[] | null = null
   let backtest: Report["backtest"] = null
   let matchDetail = "couldn't check (Binance unreachable)"
-  if (candles && candles.length) {
-    let first = -1
-    candles.forEach((c, i) => { if (c.time + DAY_MS <= startMs) first = i })
-    if (first >= 30) {
-      const result = replay(candles, first, candles.length)
-      const cutoff = candles[candles.length - 1].time + DAY_MS
-      const expected = result.log.filter((t) => t.reason !== "END")
+  if (data) {
+    // The live round at time T trades on the 5-minute candle that finished at T, so start there
+    const result = replay(data.c15, data.c5, Math.floor(startMs / STEP_MS) * STEP_MS)
+    if (result.steps > 0) {
+      // Live trades made from candles the replay has also seen
+      const cutoff = result.lastStepMs + STEP_MS
+      const expected = result.state.trades
       const actual = rows.filter((r) => toMs(r.time) < cutoff)
       const tooRecent = rows.length - actual.length
       problems = []
       for (let k = 0; k < Math.max(expected.length, actual.length); k++) {
         const exp = expected[k], act: TradeRow | undefined = actual[k]
-        if (!exp) problems.push(`Live ${act.action} on ${act.time.slice(0, 10)} at $${(+act.price).toFixed(0)}: the backtest made no such trade`)
-        else if (!act) problems.push(`Backtest ${exp.action} on ${day(exp.time)} at $${exp.price.toFixed(0)}: the live bot missed it (was it paused?)`)
-        else if (act.action !== exp.action || Math.abs(toMs(act.time) - exp.time) > (MATCH_DAYS + 0.05) * DAY_MS)
-          problems.push(`Live ${act.action} on ${act.time.slice(0, 10)} vs backtest ${exp.action} on ${day(exp.time)}`)
+        if (!exp) problems.push(`Live ${act.action} at ${act.time} ($${(+act.price).toFixed(0)}): the backtest made no such trade`)
+        else if (!act) problems.push(`Backtest ${exp.action} at ${exp.time} ($${(+exp.price).toFixed(0)}): the live bot missed it (was it paused?)`)
+        else if (act.action !== exp.action || Math.abs(toMs(act.time) - toMs(exp.time)) > MATCH_MINUTES * MIN_MS)
+          problems.push(`Live ${act.action} at ${act.time} vs backtest ${exp.action} at ${exp.time}`)
       }
       const gap = Math.abs(ret - result.ret)
       if (gap > MATCH_PCT_POINTS)
         problems.push(`Live return ${ret.toFixed(1)}% vs backtest ${result.ret.toFixed(1)}% (a ${gap.toFixed(1)}-point gap; the limit is ${MATCH_PCT_POINTS})`)
       backtest = { expected, return_pct: result.ret }
       matchDetail = `${actual.length} live vs ${expected.length} backtest trades; return ${ret.toFixed(1)}% live vs ${result.ret.toFixed(1)}% backtest`
-      if (tooRecent) matchDetail += ` (${tooRecent} trade(s) from today not compared yet)`
+      if (tooRecent) matchDetail += ` (${tooRecent} trade(s) from the last few minutes not compared yet)`
     }
   }
 
   const criteria: Report["criteria"] = [
-    { label: "1. 12 months and 6 trades", status: days >= MIN_DAYS && closed >= MIN_TRADES ? "PASS" : "NOT YET",
+    { label: "1. 30 days and 20 trades", status: days >= MIN_DAYS && closed >= MIN_TRADES ? "PASS" : "NOT YET",
       detail: `day ${Math.floor(days)} of ${MIN_DAYS}, ${closed} of ${MIN_TRADES} closed trades` },
     { label: "2. Matches the backtest", status: problems === null ? "UNKNOWN" : problems.length ? "FAIL" : "PASS", detail: matchDetail },
     { label: "3. Balance at or above start", status: eq >= start ? "PASS" : "NOT YET",
