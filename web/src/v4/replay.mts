@@ -7,9 +7,11 @@ import { replayHourly } from "../v2/replay.mts"
 import { type EntryName } from "./entries.mts"
 import { runTickV4, type V4State } from "./tick.mts"
 
-export function replayV4(entry: EntryName, c1h: Candle[], c5: Candle[], fromMs: number) {
+// positionFraction: share of the balance per trade (25% when left out)
+export function replayV4(entry: EntryName, c1h: Candle[], c5: Candle[], fromMs: number, positionFraction?: number) {
   const state: V4State = {
     ...newState(), strategy: `v4-${entry}`, cooldown_until: null, high_since_entry: null, trailing: false, entry,
+    position_fraction: positionFraction,
   }
   return replayHourly(c1h, c5, fromMs, state, runTickV4)
 }

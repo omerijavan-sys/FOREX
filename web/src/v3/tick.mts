@@ -33,11 +33,12 @@ export type V3State = BotState & {
   high_since_entry: number | null // Highest checked price since the open trade was bought
   trailing: boolean // Has the open trade reached +2% (so the stop is now at least break-even)?
   params?: V3Params // Exit settings; V3_DEFAULTS when missing
+  position_fraction?: number // Share of the balance put into each trade; 25% (POSITION_FRACTION) when missing
 }
 
 export function buyV3(state: V3State, price: number, reason: string, now: Date): string {
   if (!(price > 0) || state.position) return "Ignored BUY"
-  const spend = state.balance * POSITION_FRACTION
+  const spend = state.balance * (state.position_fraction ?? POSITION_FRACTION)
   if (spend < 1) return `Ignored BUY: balance too low ($${state.balance.toFixed(2)})`
   const quantity = (spend * (1 - FEE_PCT)) / price
   const stop = price * (1 - (state.params ?? V3_DEFAULTS).stop_loss_pct)
