@@ -4,7 +4,8 @@ backtest.py - tests our strategy on the last 30 days of real BTC/USDT prices.
 PAPER ONLY: it replays history with fake money. Nothing is traded.
 
 Run it with:
-    python backtest.py
+    python backtest.py         # last 30 days
+    python backtest.py 365     # last 365 days (any number of days)
 
 How it works, hour by hour (the same order as main.py):
     1. If a trade is open, check whether this hour's low hit the stop loss
@@ -18,6 +19,7 @@ Trades are saved to backtest_trades.csv (your live trades.csv is not touched).
 """
 
 import os                                # To delete the old backtest file before starting
+import sys                               # To read the number of days typed after "python backtest.py"
 import time                              # To convert dates into Binance's millisecond timestamps
 from datetime import datetime, timezone  # To print candle dates in a readable way
 
@@ -162,6 +164,15 @@ def print_report(trader, candles):
     win_rate = len(wins) / total * 100 if total else 0
     # The single worst trade (0 if none lost)
     biggest_loss = min(pnls) if pnls and min(pnls) < 0 else 0
+    # Max drawdown: the biggest drop from a high point of the balance to a later low point
+    balance, peak, max_drawdown = STARTING_BALANCE, STARTING_BALANCE, 0
+    for pnl in pnls:
+        # Balance after each trade
+        balance += pnl
+        # Highest balance so far
+        peak = max(peak, balance)
+        # How far below that high point we are, in percent; keep the worst
+        max_drawdown = max(max_drawdown, (peak - balance) / peak * 100)
     # Overall profit or loss
     profit = trader.balance - STARTING_BALANCE
     # What simply buying BTC at the start and holding it would have done (with the same fees)
@@ -178,6 +189,7 @@ def print_report(trader, candles):
     print(f"Total trades:       {total}")
     print(f"Win rate:           {win_rate:.1f}%  ({len(wins)} wins, {total - len(wins)} losses)")
     print(f"Biggest loss:       ${biggest_loss:,.2f}")
+    print(f"Max drawdown:       -{max_drawdown:.1f}%  (worst drop from a high point)")
     print(f"BTC price:          ${first:,.2f} -> ${last:,.2f}  ({(last / first - 1) * 100:+.2f}%)")
     print(f"Buy & hold instead: ${hold_balance:,.2f}")
     print("-" * 56)
@@ -193,7 +205,7 @@ def print_report(trader, candles):
         print("         It also did worse than simply buying and holding BTC.")
     elif total:
         print("         It did better than simply buying and holding BTC.")
-    if total < 30:
+    if 0 < total < 30:
         print(f"         Note: {total} trades is a small sample, so luck plays a big part.")
     print(f"Every trade is in {TRADES_FILE}")
     print("=" * 56)
@@ -201,6 +213,9 @@ def print_report(trader, candles):
 
 # Only run when started directly: python backtest.py
 if __name__ == "__main__":
+    # If a number was typed after the file name (python backtest.py 365), use it as the number of days
+    if len(sys.argv) > 1:
+        DAYS = int(sys.argv[1])
     # Say what's happening
     print(f"Downloading {DAYS} days of {SYMBOL} {INTERVAL} candles...")
     # Get the history

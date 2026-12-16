@@ -67,7 +67,13 @@ python data.py
 python backtest.py
 ```
 
-It prints the final balance, number of trades, win rate, biggest loss, and a comparison with simply buying and holding BTC. Trades go to `backtest_trades.csv`. To test another candle size, change `INTERVAL` at the top of `backtest.py` (for example `"4h"`; the live bot uses `"1h"`).
+Add a number of days to test a longer period, for example a full year:
+
+```bash
+python backtest.py 365
+```
+
+It prints the final balance, number of trades, win rate, biggest loss, max drawdown, and a comparison with simply buying and holding BTC. Trades go to `backtest_trades.csv`. To test another candle size, change `INTERVAL` at the top of `backtest.py` (for example `"4h"`; the live bot uses `"1h"`).
 
 ## Trading rules
 
