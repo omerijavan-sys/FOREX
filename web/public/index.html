@@ -131,8 +131,9 @@
     </div>
     <div id="hProblems"></div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px">
-      <button class="secondary" id="testAlertBtn" onclick="testAlert()">Send test Telegram alert</button>
-      <span class="muted small" id="testAlertResult">Sends "Prime Trader alerts working" to your Telegram. No trade is placed. Needs the control password.</span>
+      <button class="secondary" id="testAlertBtn" onclick="testAlert('/api/test-alert', 'Send a test Telegram message')">Send test Telegram alert</button>
+      <button class="secondary" id="weeklyBtn" onclick="testAlert('/api/weekly-now', 'Send the weekly report to Telegram now')">Send weekly report now</button>
+      <span class="muted small" id="testAlertResult">Test messages to your Telegram. No trade is placed. Needs the control password. The weekly report also goes out by itself every Sunday at 18:00 East Africa Time.</span>
     </div>
     <div class="scroll" id="hErrWrap" hidden><table>
       <thead><tr><th>Time (UTC)</th><th>Error</th></tr></thead>
@@ -410,20 +411,20 @@ async function refresh() {
   }
 }
 
-async function testAlert() {
-  const pw = prompt("Send a test Telegram message (no trade is placed).\n\nEnter the control password:")
+async function testAlert(url, what) {
+  const pw = prompt(what + " (no trade is placed).\n\nEnter the control password:")
   if (pw == null) return
-  const btn = $("testAlertBtn"), out = $("testAlertResult")
-  btn.disabled = true; out.textContent = "Sending…"; out.className = "muted small"
+  const btns = [$("testAlertBtn"), $("weeklyBtn")], out = $("testAlertResult")
+  btns.forEach((b) => (b.disabled = true)); out.textContent = "Sending…"; out.className = "muted small"
   try {
-    const res = await fetch("/api/test-alert", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: pw }) })
+    const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: pw }) })
     const d = await res.json()
-    if (d.sent) { out.textContent = "Sent. Check Telegram for \"Prime Trader alerts working\"."; out.className = "small pos" }
+    if (d.sent) { out.textContent = "Sent. Check Telegram."; out.className = "small pos" }
     else { out.textContent = "Not sent: " + (d.error || res.status); out.className = "small neg" }
   } catch (e) {
     out.textContent = "Not sent: " + (e.message || e); out.className = "small neg"
   } finally {
-    btn.disabled = false
+    btns.forEach((b) => (b.disabled = false))
   }
 }
 

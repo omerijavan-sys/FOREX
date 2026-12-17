@@ -50,6 +50,7 @@ The online bot runs on Netlify, so it keeps going when your computer is off. It'
 - **Health check** on the dashboard: last run, next run, the last BTC price fetched, and errors from the last 24 hours. It's **green** when the bot ran in the last 12 minutes and its last run worked, **red** otherwise.
 - **Trade log:** every paper trade as one row: entry, exit, exit reason, profit/loss and balance after. The raw rows are still in `trades.csv`.
 - **Daily summary:** the first run of each UTC day logs BTC price, EMA 200, RSI, the RSI state and the balance, trade or no trade. It's on the dashboard and in `/api/daily.csv`, and it's also written to the function log.
+- **Weekly Telegram report** every Sunday at **18:00 East Africa Time** (15:00 UTC): trial day and trades, balance and P&L, position, BTC vs EMA 200, RSI and its state, health (last run, errors in the last 7 days) and the 3 buy conditions with yes/no. The 5-minute bot sends it from its first run after 15:00 UTC on Sunday and saves the date, so it goes out once per Sunday. If Telegram fails, it tries 3 times at most. **Send weekly report now** on the dashboard sends one as a test (control password needed); a test doesn't count as that week's report.
 - **Telegram alerts** on every buy and sell. They need two Netlify environment variables, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`; neither is in the code. Without them, the bot writes `alert would have sent: ...` to the function log instead. A failed alert never stops the bot.
 
 **Setting up Telegram alerts:**

@@ -8,7 +8,7 @@ import type { Config } from "@netlify/functions"
 import { getStore } from "@netlify/blobs"
 import { getClosedCandles } from "../../src/binance.mts"
 import { LIVE_STRATEGY_ID, LIVE_WINDOW, newLiveState, retireOldState, runLiveTick } from "../../src/live.mts"
-import { alertTrades, dailySummary, dailyText, pruneErrors, recordError, type LiveState } from "../../src/monitor.mts"
+import { alertTrades, dailySummary, dailyText, pruneErrors, recordError, sendAlert, weeklyDue, weeklyReportText, type LiveState } from "../../src/monitor.mts"
 import { stamp, type BotState } from "../../src/trader.mts"
 
 const STEP_MS = 5 * 60_000
@@ -52,6 +52,19 @@ export default async () => {
       await alertTrades(state, state.trades.slice(before), telegram, now)
       const daily = dailySummary(state, candles, bar.close, now)
       if (daily) console.log(dailyText(daily))
+      // Weekly report: once per Sunday, from the first round after 18:00 EAT (15:00 UTC)
+      const week = weeklyDue(state, now)
+      if (week) {
+        const r = await sendAlert(weeklyReportText(state, candles, bar.close, now.getTime(), control.running === true), telegram)
+        if (r.sent || !telegram.token || !telegram.chatId) {
+          state.weekly_sent_for = week // Sent (or only logged, when Telegram isn't set up): never again this Sunday
+        } else {
+          // Telegram failed: try again next round, at most 3 times this Sunday
+          const count = state.weekly_failures?.for === week ? state.weekly_failures.count + 1 : 1
+          state.weekly_failures = { for: week, count }
+          recordError(state, stamp(now), `Weekly report not sent (try ${count} of 3): ${r.error}`)
+        }
+      }
     } catch (error) {
       const message = `Monitoring: ${error instanceof Error ? error.message : String(error)}`
       console.log(message)

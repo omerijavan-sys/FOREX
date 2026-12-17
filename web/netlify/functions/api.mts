@@ -12,7 +12,7 @@ import { getCandlesRange, getClosedCandles, getCurrentPrice } from "../../src/bi
 import { LIVE_POSITION_FRACTION, LIVE_STRATEGY_ID, LIVE_WINDOW, newLiveState } from "../../src/live.mts"
 import { PULLBACK_RSI_LOW, PULLBACK_RSI_TRIGGER, pullbackState } from "../../src/v4/entries.mts"
 import { V4_EXITS } from "../../src/v4/tick.mts"
-import { sendAlert, type LiveState } from "../../src/monitor.mts"
+import { sendAlert, weeklyReportText, type LiveState } from "../../src/monitor.mts"
 import { buildReport, toMs } from "../../src/report.mts"
 import { equity, stamp, type TradeRow } from "../../src/trader.mts"
 
@@ -143,6 +143,7 @@ function healthOf(state: LiveState, now: number) {
     errors_24h: errors24h.slice().reverse(),
     telegram: telegramSet ? "set" : "not set (alerts are only logged)",
     last_alert: (state.alert_log ?? []).at(-1) ?? null,
+    weekly_sent_for: state.weekly_sent_for ?? null,
   }
 }
 
@@ -182,6 +183,21 @@ async function testAlert(req: Request): Promise<Response> {
   const token = Netlify.env.get("TELEGRAM_BOT_TOKEN") || undefined
   const chatId = Netlify.env.get("TELEGRAM_CHAT_ID") || undefined
   const result = await sendAlert(`Prime Trader alerts working (test message, ${stamp(new Date())} UTC). Paper trading only: no trade was placed.`, { token, chatId })
+  return Response.json({ sent: result.sent, error: result.error ?? null }, { status: result.sent ? 200 : 502 })
+}
+
+// Sends the weekly report now, as a test. Same password as the test alert. It only reads the wallet
+// (the bot remains its only writer), so it doesn't count as this week's report and can't block Sunday's.
+async function weeklyNow(req: Request): Promise<Response> {
+  let body: any = {}
+  try { body = await req.json() } catch { /* empty body */ }
+  if (!passwordOk(body.password)) return Response.json({ error: "Wrong password." }, { status: 403 })
+  const [state, control] = await load()
+  const now = Date.now()
+  const [candles, [bar]] = await Promise.all([getClosedCandles("1h", LIVE_WINDOW, now), getClosedCandles("5m", 1, now)])
+  const token = Netlify.env.get("TELEGRAM_BOT_TOKEN") || undefined
+  const chatId = Netlify.env.get("TELEGRAM_CHAT_ID") || undefined
+  const result = await sendAlert(weeklyReportText(state, candles, bar.close, now, control.running), { token, chatId })
   return Response.json({ sent: result.sent, error: result.error ?? null }, { status: result.sent ? 200 : 502 })
 }
 
@@ -232,10 +248,11 @@ export default async (req: Request) => {
     if (path === "/api/trades.csv") return await tradesFile()
     if (path === "/api/daily.csv") return await dailyFile()
     if (path === "/api/test-alert" && req.method === "POST") return await testAlert(req)
+    if (path === "/api/weekly-now" && req.method === "POST") return await weeklyNow(req)
     return Response.json({ error: "Not found" }, { status: 404 })
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 })
   }
 }
 
-export const config: Config = { path: ["/api/status", "/api/control", "/api/state.json", "/api/trades.csv", "/api/daily.csv", "/api/test-alert"] }
+export const config: Config = { path: ["/api/status", "/api/control", "/api/state.json", "/api/trades.csv", "/api/daily.csv", "/api/test-alert", "/api/weekly-now"] }
