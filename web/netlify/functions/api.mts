@@ -12,7 +12,7 @@ import { getCandlesRange, getClosedCandles, getCurrentPrice } from "../../src/bi
 import { LIVE_POSITION_FRACTION, LIVE_STRATEGY_ID, LIVE_WINDOW, newLiveState } from "../../src/live.mts"
 import { PULLBACK_RSI_LOW, PULLBACK_RSI_TRIGGER, pullbackState } from "../../src/v4/entries.mts"
 import { V4_EXITS } from "../../src/v4/tick.mts"
-import { type LiveState } from "../../src/monitor.mts"
+import { sendAlert, type LiveState } from "../../src/monitor.mts"
 import { buildReport, toMs } from "../../src/report.mts"
 import { equity, stamp, type TradeRow } from "../../src/trader.mts"
 
@@ -173,6 +173,18 @@ async function dailyFile(): Promise<Response> {
   })
 }
 
+// Sends one Telegram test message. Needs the control password, so a stranger with the link can't
+// spam your Telegram. It doesn't read or change the wallet, and it never trades.
+async function testAlert(req: Request): Promise<Response> {
+  let body: any = {}
+  try { body = await req.json() } catch { /* empty body */ }
+  if (!passwordOk(body.password)) return Response.json({ error: "Wrong password." }, { status: 403 })
+  const token = Netlify.env.get("TELEGRAM_BOT_TOKEN") || undefined
+  const chatId = Netlify.env.get("TELEGRAM_CHAT_ID") || undefined
+  const result = await sendAlert(`Prime Trader alerts working (test message, ${stamp(new Date())} UTC). Paper trading only: no trade was placed.`, { token, chatId })
+  return Response.json({ sent: result.sent, error: result.error ?? null }, { status: result.sent ? 200 : 502 })
+}
+
 async function setControl(req: Request): Promise<Response> {
   let body: any = {}
   try { body = await req.json() } catch { /* empty body */ }
@@ -219,10 +231,11 @@ export default async (req: Request) => {
     if (path === "/api/state.json") return await stateFile()
     if (path === "/api/trades.csv") return await tradesFile()
     if (path === "/api/daily.csv") return await dailyFile()
+    if (path === "/api/test-alert" && req.method === "POST") return await testAlert(req)
     return Response.json({ error: "Not found" }, { status: 404 })
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 })
   }
 }
 
-export const config: Config = { path: ["/api/status", "/api/control", "/api/state.json", "/api/trades.csv", "/api/daily.csv"] }
+export const config: Config = { path: ["/api/status", "/api/control", "/api/state.json", "/api/trades.csv", "/api/daily.csv", "/api/test-alert"] }

@@ -130,6 +130,10 @@
       <div><div class="label">Errors, last 24 hours</div><div class="value" id="hErrCount">–</div><div class="muted small" id="hTelegram"></div></div>
     </div>
     <div id="hProblems"></div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px">
+      <button class="secondary" id="testAlertBtn" onclick="testAlert()">Send test Telegram alert</button>
+      <span class="muted small" id="testAlertResult">Sends "Prime Trader alerts working" to your Telegram. No trade is placed. Needs the control password.</span>
+    </div>
     <div class="scroll" id="hErrWrap" hidden><table>
       <thead><tr><th>Time (UTC)</th><th>Error</th></tr></thead>
       <tbody id="hErrors"></tbody>
@@ -403,6 +407,23 @@ async function refresh() {
   } catch (e) {
     $("stateText").textContent = "Couldn't load the bot's status"
     $("stateSub").textContent = String(e.message || e)
+  }
+}
+
+async function testAlert() {
+  const pw = prompt("Send a test Telegram message (no trade is placed).\n\nEnter the control password:")
+  if (pw == null) return
+  const btn = $("testAlertBtn"), out = $("testAlertResult")
+  btn.disabled = true; out.textContent = "Sending…"; out.className = "muted small"
+  try {
+    const res = await fetch("/api/test-alert", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: pw }) })
+    const d = await res.json()
+    if (d.sent) { out.textContent = "Sent. Check Telegram for \"Prime Trader alerts working\"."; out.className = "small pos" }
+    else { out.textContent = "Not sent: " + (d.error || res.status); out.className = "small neg" }
+  } catch (e) {
+    out.textContent = "Not sent: " + (e.message || e); out.className = "small neg"
+  } finally {
+    btn.disabled = false
   }
 }
 

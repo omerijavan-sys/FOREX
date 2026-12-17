@@ -57,7 +57,7 @@ The online bot runs on Netlify, so it keeps going when your computer is off. It'
 2. Open a chat with your new bot and send it any message, such as "hi". A bot can't message you until you've written to it first.
 3. In a browser, open `https://api.telegram.org/bot<TOKEN>/getUpdates`, with your token in place of `<TOKEN>`. Find `"chat":{"id":...}`; that number is your **chat ID**.
 4. In Netlify, go to Project configuration → Environment variables and add `TELEGRAM_BOT_TOKEN` (the token) and `TELEGRAM_CHAT_ID` (the number). Mark the token as a secret.
-5. Redeploy (Deploys → Trigger deploy) so the functions pick up the variables. The dashboard's health check then shows "Telegram alerts: set", and the next buy or sell arrives in Telegram.
+5. Redeploy (Deploys → Trigger deploy) so the functions pick up the variables. The dashboard's health check then shows "Telegram alerts: set", and the next buy or sell arrives in Telegram. To check it straight away, tap **Send test Telegram alert** in the health check (it asks for the control password, sends "Prime Trader alerts working", and places no trade).
 
 **Backtest page:** the dashboard's **"Backtests"** button opens https://prime-trader-paper.netlify.app/backtest. Press **Run backtest** and it runs V1 (the live strategy until 2026-12-16, now retired) over the last 30 days of Binance 15-minute candles, starting from $1,000. It shows the final balance, total trades, win rate, best and worst trade, and the last 10 trades, and says plainly whether the strategy lost money. It uses V1's own code (`web/src/backtest.mts` calls the same `runTick`), and it never touches the live wallet.
 
